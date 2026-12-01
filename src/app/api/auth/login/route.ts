@@ -1,0 +1,43 @@
+import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { prisma } from "@/lib/prisma";
+import { SESSION_COOKIE_NAME, sanitizeUser } from "@/lib/server-auth";
+
+export async function POST(req: Request) {
+  try {
+    const { identifier, password } = await req.json();
+    if (!identifier || !password) {
+      return NextResponse.json({ error: "Username/Email dan password wajib diisi" }, { status: 400 });
+    }
+
+    const q = String(identifier).trim().toLowerCase();
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [{ username: q }, { email: q }],
+        is_active: true,
+      },
+      include: { house: true },
+    });
+
+    if (!user) {
+      return NextResponse.json({ error: "Akun tidak ditemukan" }, { status: 401 });
+    }
+
+    const valid = await bcrypt.compare(String(password), user.password_hash);
+    if (!valid) {
+      return NextResponse.json({ error: "Password salah" }, { status: 401 });
+    }
+
+    const res = NextResponse.json({ user: sanitizeUser(user) });
+    res.cookies.set(SESSION_COOKIE_NAME, user.id, {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+    });
+    return res;
+  } catch (error) {
+    console.error("Login error:", error);
+    return NextResponse.json({ error: "Gagal memproses login" }, { status: 500 });
+  }
+}

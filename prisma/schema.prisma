@@ -1,0 +1,360 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ketua
+  wakil
+  sekretaris
+  bendahara
+  inventaris
+  warga
+}
+
+enum HouseStatus {
+  occupied
+  empty
+}
+
+enum PatrolDay {
+  senin
+  selasa
+  rabu
+  kamis
+  jumat
+  sabtu
+  minggu
+}
+
+enum DuesStatus {
+  unpaid
+  paid
+}
+
+enum TransactionType {
+  income
+  expense
+}
+
+enum TransactionStatus {
+  pending
+  approved
+  rejected
+}
+
+enum JimpitanSessionStatus {
+  open
+  waiting_handover
+  verified
+}
+
+enum LoanStatus {
+  requested
+  approved
+  borrowed
+  returned
+  rejected
+}
+
+enum DamageFeeStatus {
+  none
+  unpaid
+  paid
+}
+
+enum PatrolAttendanceStatus {
+  hadir
+  izin
+  alfa
+}
+
+enum OtpChannel {
+  whatsapp
+  email
+}
+
+enum OtpPurpose {
+  reset_password
+  transfer_ketua
+  change_phone
+}
+
+model House {
+  id             String      @id @default(cuid())
+  block_number   String      @unique @db.VarChar(20)
+  head_of_family String      @db.VarChar(100)
+  qr_token       String      @unique @db.VarChar(64)
+  status         HouseStatus @default(occupied)
+  phone_wa       String?     @db.VarChar(20)
+  patrol_group   PatrolDay?
+  created_at     DateTime    @default(now())
+
+  users         User[]
+  dues_bills    DuesBill[]
+  jimpitan_logs JimpitanLog[]
+
+  @@map("houses")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  house_id      String
+  username      String   @unique @db.VarChar(80)
+  full_name     String   @db.VarChar(100)
+  email         String   @unique @db.VarChar(100)
+  phone_wa      String   @db.VarChar(20)
+  password_hash String   @db.VarChar(255)
+  role          UserRole @default(warga)
+  is_active     Boolean  @default(true)
+  created_at    DateTime @default(now())
+
+  house                House              @relation(fields: [house_id], references: [id], onDelete: Cascade)
+  otp_verifications    OtpVerification[]
+  role_histories       RoleHistory[]      @relation("RoleUser")
+  assigned_roles       RoleHistory[]      @relation("RoleAssigner")
+  audit_logs           AuditLog[]
+  received_dues        DuesBill[]
+  created_txns         CashTransaction[]  @relation("TxnCreator")
+  approved_txns        CashTransaction[]  @relation("TxnApprover")
+  patrol_schedules     PatrolSchedule[]   @relation("ScheduleUser")
+  created_schedules    PatrolSchedule[]   @relation("ScheduleCreator")
+  patrol_attendances   PatrolAttendance[] @relation("AttendanceUser")
+  recorded_attendances PatrolAttendance[] @relation("AttendanceRecorder")
+  closed_sessions      JimpitanSession[]  @relation("SessionCloser")
+  verified_sessions    JimpitanSession[]  @relation("SessionVerifier")
+  jimpitan_scans       JimpitanLog[]
+  borrowed_loans       InventoryLoan[]    @relation("LoanBorrower")
+  handled_loans        InventoryLoan[]    @relation("LoanHandler")
+  created_ann          Announcement[]     @relation("AnnCreator")
+  approved_ann         Announcement[]     @relation("AnnApprover")
+
+  @@index([house_id])
+  @@map("users")
+}
+
+model OtpVerification {
+  id         String     @id @default(cuid())
+  user_id    String
+  channel    OtpChannel
+  purpose    OtpPurpose
+  otp_hash   String     @db.VarChar(255)
+  attempts   Int        @default(0)
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime   @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("otp_verifications")
+}
+
+model RoleHistory {
+  id          String    @id @default(cuid())
+  user_id     String
+  role        UserRole
+  assigned_by String
+  started_at  DateTime  @default(now())
+  ended_at    DateTime?
+
+  user     User @relation("RoleUser", fields: [user_id], references: [id], onDelete: Cascade)
+  assigner User @relation("RoleAssigner", fields: [assigned_by], references: [id])
+
+  @@index([user_id])
+  @@map("role_histories")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  user_id    String
+  action     String   @db.VarChar(50)
+  table_name String   @db.VarChar(50)
+  record_id  String   @db.VarChar(64)
+  old_values Json?
+  new_values Json?
+  created_at DateTime @default(now())
+
+  user User @relation(fields: [user_id], references: [id])
+
+  @@index([user_id])
+  @@index([table_name])
+  @@map("audit_logs")
+}
+
+model CashCategory {
+  id   Int             @id @default(autoincrement())
+  name String          @db.VarChar(50)
+  type TransactionType
+
+  transactions CashTransaction[]
+
+  @@map("cash_categories")
+}
+
+model DuesBill {
+  id                 String     @id @default(cuid())
+  house_id           String
+  period_month       String     @db.Char(7)
+  amount             Int        @default(50000)
+  kas_amount         Int        @default(10000)
+  cleanliness_amount Int        @default(40000)
+  status             DuesStatus @default(unpaid)
+  paid_at            DateTime?
+  received_by        String?
+
+  house    House @relation(fields: [house_id], references: [id], onDelete: Cascade)
+  receiver User? @relation(fields: [received_by], references: [id])
+
+  @@unique([house_id, period_month])
+  @@map("dues_bills")
+}
+
+model CashTransaction {
+  id               String            @id @default(cuid())
+  category_id      Int
+  type             TransactionType
+  amount           Int
+  description      String            @db.Text
+  proof_image_url  String?           @db.VarChar(255)
+  status           TransactionStatus @default(approved)
+  reference_type   String?           @db.VarChar(30)
+  reference_id     String?           @db.VarChar(64)
+  created_by       String
+  approved_by      String?
+  transaction_date String            @db.Char(10)
+  created_at       DateTime          @default(now())
+
+  category CashCategory @relation(fields: [category_id], references: [id])
+  creator  User         @relation("TxnCreator", fields: [created_by], references: [id])
+  approver User?        @relation("TxnApprover", fields: [approved_by], references: [id])
+
+  @@index([category_id])
+  @@index([status])
+  @@map("cash_transactions")
+}
+
+model PatrolSchedule {
+  id          String   @id @default(cuid())
+  patrol_date String   @db.Char(10)
+  user_id     String
+  created_by  String
+  created_at  DateTime @default(now())
+
+  user    User @relation("ScheduleUser", fields: [user_id], references: [id], onDelete: Cascade)
+  creator User @relation("ScheduleCreator", fields: [created_by], references: [id])
+
+  @@unique([patrol_date, user_id])
+  @@map("patrol_schedules")
+}
+
+model PatrolAttendance {
+  id            String                 @id @default(cuid())
+  patrol_date   String                 @db.Char(10)
+  user_id       String
+  status        PatrolAttendanceStatus
+  check_in_time String?                @db.VarChar(10)
+  notes         String                 @db.Text
+  recorded_by   String
+  created_at    DateTime               @default(now())
+
+  user     User @relation("AttendanceUser", fields: [user_id], references: [id], onDelete: Cascade)
+  recorder User @relation("AttendanceRecorder", fields: [recorded_by], references: [id])
+
+  @@unique([patrol_date, user_id])
+  @@map("patrol_attendances")
+}
+
+model JimpitanSession {
+  id           String                @id @default(cuid())
+  patrol_date  String                @unique @db.Char(10)
+  closed_by    String?
+  total_amount Int                   @default(0)
+  status       JimpitanSessionStatus @default(open)
+  verified_by  String?
+  verified_at  DateTime?
+  created_at   DateTime              @default(now())
+
+  closer   User?         @relation("SessionCloser", fields: [closed_by], references: [id])
+  verifier User?         @relation("SessionVerifier", fields: [verified_by], references: [id])
+  logs     JimpitanLog[]
+
+  @@map("jimpitan_sessions")
+}
+
+model JimpitanLog {
+  id         String   @id @default(cuid())
+  session_id String
+  house_id   String
+  scanned_by String
+  amount     Int      @default(0)
+  is_empty   Boolean  @default(false)
+  scanned_at DateTime @default(now())
+
+  session JimpitanSession @relation(fields: [session_id], references: [id], onDelete: Cascade)
+  house   House           @relation(fields: [house_id], references: [id], onDelete: Cascade)
+  scanner User            @relation(fields: [scanned_by], references: [id])
+
+  @@unique([session_id, house_id])
+  @@map("jimpitan_logs")
+}
+
+model InventoryItem {
+  id            String   @id @default(cuid())
+  asset_code    String   @unique @db.VarChar(30)
+  name          String   @db.VarChar(100)
+  total_qty     Int
+  available_qty Int
+  damaged_qty   Int      @default(0)
+  location      String   @db.VarChar(100)
+  rental_fee    Int      @default(0)
+  created_at    DateTime @default(now())
+
+  loans InventoryLoan[]
+
+  @@map("inventory_items")
+}
+
+model InventoryLoan {
+  id                       String          @id @default(cuid())
+  item_id                  String
+  borrower_id              String
+  qty                      Int
+  loan_date                String          @db.Char(10)
+  due_date                 String          @db.Char(10)
+  returned_at              DateTime?
+  status                   LoanStatus      @default(requested)
+  damage_fee               Int             @default(0)
+  damage_fee_status        DamageFeeStatus @default(none)
+  damage_fee_notes         String?         @db.Text
+  damage_fee_paid_at       DateTime?
+  damage_fee_received_by   String?
+  handled_by               String?
+  created_at               DateTime        @default(now())
+
+  item     InventoryItem @relation(fields: [item_id], references: [id], onDelete: Cascade)
+  borrower User          @relation("LoanBorrower", fields: [borrower_id], references: [id])
+  handler  User?         @relation("LoanHandler", fields: [handled_by], references: [id])
+
+  @@index([item_id])
+  @@index([borrower_id])
+  @@map("inventory_loans")
+}
+
+model Announcement {
+  id           String   @id @default(cuid())
+  title        String   @db.VarChar(150)
+  content      String   @db.Text
+  created_by   String
+  approved_by  String?
+  published_at DateTime @default(now())
+
+  creator  User  @relation("AnnCreator", fields: [created_by], references: [id])
+  approver User? @relation("AnnApprover", fields: [approved_by], references: [id])
+
+  @@map("announcements")
+}

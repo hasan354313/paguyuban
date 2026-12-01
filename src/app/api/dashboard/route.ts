@@ -1,0 +1,102 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser, sanitizeUser } from "@/lib/server-auth";
+
+export async function GET() {
+  try {
+    const currentUser = await getCurrentUser();
+
+    const [
+      approvedTxns,
+      pendingCount,
+      housesCount,
+      occupiedCount,
+      borrowedLoansCount,
+      duesBills,
+      jimpitanVerified,
+      recentTxns,
+      announcements,
+      attendances,
+      users,
+      myUnpaidFines,
+    ] = await Promise.all([
+      prisma.cashTransaction.findMany({ where: { status: "approved" } }),
+      prisma.cashTransaction.count({ where: { status: "pending" } }),
+      prisma.house.count(),
+      prisma.house.count({ where: { status: "occupied" } }),
+      prisma.inventoryLoan.count({ where: { status: { in: ["approved", "borrowed"] } } }),
+      prisma.duesBill.findMany({ orderBy: { period_month: "asc" } }),
+      prisma.jimpitanSession.findMany({ where: { status: "verified" } }),
+      prisma.cashTransaction.findMany({ orderBy: { created_at: "desc" }, take: 5 }),
+      prisma.announcement.findMany({ orderBy: { published_at: "desc" }, take: 3 }),
+      prisma.patrolAttendance.findMany({ orderBy: { patrol_date: "desc" }, take: 5 }),
+      prisma.user.findMany({ select: { id: true, full_name: true } }),
+      currentUser
+        ? prisma.inventoryLoan.findMany({
+            where: {
+              borrower_id: currentUser.id,
+              damage_fee: { gt: 0 },
+              damage_fee_status: "unpaid",
+            },
+            include: { item: true },
+            orderBy: { returned_at: "desc" },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const totalIncome = approvedTxns
+      .filter((t) => t.type === "income")
+      .reduce((acc, t) => acc + t.amount, 0);
+    const totalExpense = approvedTxns
+      .filter((t) => t.type === "expense")
+      .reduce((acc, t) => acc + t.amount, 0);
+
+    const latestPeriod = "2024-11";
+    const latestDues = duesBills.filter((b) => b.period_month === latestPeriod);
+    const iuranLunas = latestDues.filter((b) => b.status === "paid").length;
+    const iuranBelum = latestDues.filter((b) => b.status === "unpaid").length;
+
+    const myUnpaidBills = currentUser
+      ? duesBills.filter((b) => b.house_id === currentUser.house_id && b.status === "unpaid")
+      : [];
+
+    const monthLabels = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+    const chartData = monthLabels.map((label, idx) => {
+      const mStr = `2024-${String(idx + 1).padStart(2, "0")}`;
+      const monthTxns = approvedTxns.filter((t) => t.transaction_date.startsWith(mStr));
+      return {
+        month: label,
+        pemasukan: monthTxns.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0),
+        pengeluaran: monthTxns.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0),
+      };
+    });
+
+    const jimpitanMingguIni = jimpitanVerified.reduce((s, j) => s + j.total_amount, 0);
+
+    return NextResponse.json({
+      user: currentUser ? sanitizeUser(currentUser) : null,
+      summary: {
+        total_saldo: totalIncome - totalExpense,
+        pemasukan_bulan_ini: chartData[10]?.pemasukan || totalIncome,
+        pengeluaran_bulan_ini: chartData[10]?.pengeluaran || totalExpense,
+        jimpitan_minggu_ini: jimpitanMingguIni,
+        aset_dipinjam: borrowedLoansCount,
+        total_rumah: housesCount,
+        warga_aktif: occupiedCount,
+        iuran_lunas_bulan_ini: iuranLunas,
+        iuran_belum_bulan_ini: iuranBelum,
+        pending_approvals: pendingCount,
+      },
+      chartData,
+      recentTransactions: recentTxns,
+      announcements,
+      attendances,
+      users,
+      myUnpaidBills,
+      myUnpaidFines,
+    });
+  } catch (error) {
+    console.error("Dashboard API error:", error);
+    return NextResponse.json({ error: "Gagal memuat dashboard" }, { status: 500 });
+  }
+}
