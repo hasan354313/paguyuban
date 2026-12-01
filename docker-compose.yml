@@ -10,7 +10,7 @@ services:
       MARIADB_PASSWORD: ${MYSQL_PASSWORD:-paguyuban_pass_123}
       TZ: Asia/Jakarta
     ports:
-      - "3306:3306"
+      - "3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./prisma/paguyuban_init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -31,7 +31,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "3000:3000"
+      - "3001:3000"
     environment:
       DATABASE_URL: mysql://${MYSQL_USER:-paguyuban}:${MYSQL_PASSWORD:-paguyuban_pass_123}@db:3306/${MYSQL_DATABASE:-paguyuban_db}
       AUTH_SECRET: ${AUTH_SECRET:-paguyuban-secret-key-ubah-saat-deploy-production}
