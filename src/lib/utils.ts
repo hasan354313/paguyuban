@@ -14,30 +14,43 @@ export function formatCurrency(amount: number): string {
   }).format(amount);
 }
 
+function parseDateSafe(date: string | Date): Date {
+  if (date instanceof Date) return date;
+  const trimmed = date.trim();
+  // Parse YYYY-MM-DD at noon WIB so UTC offset never shifts the calendar day
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return new Date(`${trimmed}T12:00:00+07:00`);
+  }
+  return new Date(trimmed);
+}
+
 export function formatDate(date: string | Date): string {
   return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
     day: "numeric",
     month: "long",
     year: "numeric",
-  }).format(new Date(date));
+  }).format(parseDateSafe(date));
 }
 
 export function formatDateTime(date: string | Date): string {
   return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
     day: "numeric",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(new Date(date));
+  }).format(parseDateSafe(date));
 }
 
 export function formatShortDate(date: string | Date): string {
   return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
     day: "numeric",
     month: "short",
     year: "numeric",
-  }).format(new Date(date));
+  }).format(parseDateSafe(date));
 }
 
 export function formatPeriodMonth(period: string): string {
@@ -50,8 +63,14 @@ export function formatPeriodMonth(period: string): string {
 }
 
 export function getCurrentPeriod(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === "year")?.value ?? String(new Date().getFullYear());
+  const m = parts.find((p) => p.type === "month")?.value ?? String(new Date().getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
 }
 
 export function getRoleName(role: string): string {
