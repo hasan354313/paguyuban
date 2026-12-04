@@ -1,7 +1,11 @@
 import { type UserRole, type PermissionMap, type PatrolDay } from "./types";
 
-export const APP_NAME = "Paguyuban Dashboard";
-export const APP_DESCRIPTION = "Sistem Manajemen Paguyuban Perumahan";
+export const APP_NAME = "Paguyuban Perumahan Bukit Tentrem";
+export const APP_SHORT_NAME = "PATREM";
+export const APP_ADDRESS = "Jambean, Triwidadi, Pajangan, Bantul";
+export const APP_EST = "EST. 2016";
+export const APP_LOGO_PATH = "/logo-patrem.jpg";
+export const APP_DESCRIPTION = "Sistem Manajemen Paguyuban Perumahan Bukit Tentrem";
 export const APP_VERSION = "1.0.0";
 export const DEFAULT_WARGA_PASSWORD = "warga123";
 
@@ -26,6 +30,11 @@ export const ROLE_QUOTAS: Record<Exclude<UserRole, 'warga'>, number> = {
 
 // Quick nominal options for jimpitan
 export const JIMPITAN_NOMINALS = [1000, 2000, 5000];
+
+// Block letter options A-Z
+export const BLOCK_LETTERS: string[] = Array.from({ length: 26 }, (_, i) =>
+  String.fromCharCode(65 + i)
+);
 
 // 7-day weekly patrol groups
 export const PATROL_DAYS: { value: PatrolDay; label: string; shortLabel: string }[] = [

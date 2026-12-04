@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { UserCircle, KeyRound, Receipt, QrCode, CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
@@ -140,12 +141,17 @@ export default function ProfilPage() {
 
       {/* Kartu Iuran Digital */}
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Receipt className="w-5 h-5 text-primary" />
-            Kartu Iuran Digital ({myHouse?.block_number})
-          </CardTitle>
-          <CardDescription>Riwayat pembayaran iuran bulanan rumah Anda</CardDescription>
+        <CardHeader className="flex flex-row items-center justify-between gap-3">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Receipt className="w-5 h-5 text-primary" />
+              Kartu Iuran Digital ({myHouse?.block_number})
+            </CardTitle>
+            <CardDescription>
+              Paguyuban Perumahan Bukit Tentrem • Riwayat pembayaran iuran bulanan rumah Anda
+            </CardDescription>
+          </div>
+          <BrandLogo size="sm" />
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">

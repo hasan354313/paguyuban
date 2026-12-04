@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, writeAuditLog } from "@/lib/server-auth";
+import { cleanBlockCode } from "@/lib/utils";
 
 export async function GET() {
   try {
@@ -25,9 +26,11 @@ export async function POST(req: Request) {
     const qty = Number(total_qty) || 1;
     const fee = Number(rental_fee) || 0;
 
+    const cleanAssetCode = String(asset_code).trim().toUpperCase();
     const item = await prisma.inventoryItem.create({
       data: {
-        asset_code: String(asset_code).trim().toUpperCase(),
+        id: `inv-${cleanBlockCode(cleanAssetCode)}`,
+        asset_code: cleanAssetCode,
         name: String(name).trim(),
         total_qty: qty,
         available_qty: qty,

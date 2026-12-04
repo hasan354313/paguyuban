@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import { mockCashTransactions, mockUsers } from "@/lib/mock-data";
-import { type CashTransaction } from "@/lib/types";
+import { type CashTransaction, type User } from "@/lib/types";
 import { CASH_CATEGORIES, EXPENSE_APPROVAL_THRESHOLD } from "@/lib/constants";
 import { formatCurrency, formatDate, cn, getStatusBadgeColor, getStatusLabel } from "@/lib/utils";
 
@@ -15,12 +15,14 @@ export default function ApprovalKasPage() {
   const canApprove = hasPermission("kas", "approve");
 
   const [transactions, setTransactions] = useState<CashTransaction[]>(mockCashTransactions);
+  const [usersList, setUsersList] = useState<User[]>(mockUsers);
 
   useEffect(() => {
     fetch("/api/kas/transaksi")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.transactions?.length) setTransactions(data.transactions);
+        if (Array.isArray(data?.transactions)) setTransactions(data.transactions);
+        if (Array.isArray(data?.users)) setUsersList(data.users);
       })
       .catch(() => {});
   }, []);
@@ -34,7 +36,7 @@ export default function ApprovalKasPage() {
 
   const getUserName = (uid: string | null) => {
     if (!uid) return "-";
-    return mockUsers.find((u) => u.id === uid)?.full_name || uid;
+    return usersList.find((u) => u.id === uid)?.full_name || uid;
   };
 
   const handleAction = async (id: string, status: "approved" | "rejected") => {

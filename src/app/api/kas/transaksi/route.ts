@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
 import { EXPENSE_APPROVAL_THRESHOLD } from "@/lib/constants";
+import { makeRecordId } from "@/lib/utils";
 
 export async function GET() {
   try {
@@ -45,6 +46,7 @@ export async function POST(req: Request) {
 
     const created = await prisma.cashTransaction.create({
       data: {
+        id: makeRecordId("txn"),
         category_id: Number(category_id),
         type,
         amount: numAmount,

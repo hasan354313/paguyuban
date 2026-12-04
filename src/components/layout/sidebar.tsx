@@ -11,10 +11,11 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getRoleName, getRoleBadgeColor, getInitials } from "@/lib/utils";
-import { NAV_ITEMS } from "@/lib/constants";
+import { NAV_ITEMS, APP_NAME, APP_SHORT_NAME, APP_EST } from "@/lib/constants";
 import { useAuth } from "@/contexts/auth-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { BrandLogo } from "@/components/brand-logo";
 
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   LayoutDashboard, Wallet, QrCode, Package, Users, Megaphone, Shield,
@@ -61,14 +62,16 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         )}
       >
         {/* Logo / Header */}
-        <div className="flex items-center justify-between px-6 h-16 border-b border-border shrink-0">
-          <Link href="/dashboard" className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-              <Home className="w-4 h-4 text-primary-foreground" />
-            </div>
-            <div>
-              <h1 className="text-sm font-bold text-foreground">Paguyuban</h1>
-              <p className="text-[10px] text-muted-foreground">Dashboard Perumahan</p>
+        <div className="flex items-center justify-between px-5 h-16 border-b border-border shrink-0">
+          <Link href="/dashboard" className="flex items-center gap-3 min-w-0">
+            <BrandLogo size="sm" />
+            <div className="min-w-0">
+              <h1 className="text-xs font-bold text-foreground leading-tight truncate">
+                Paguyuban Bukit Tentrem
+              </h1>
+              <p className="text-[10px] text-muted-foreground truncate">
+                {APP_SHORT_NAME} • {APP_EST}
+              </p>
             </div>
           </Link>
           <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={onClose}>
@@ -178,7 +181,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         {/* Footer */}
         <div className="p-4 border-t border-border shrink-0">
           <p className="text-[10px] text-muted-foreground text-center">
-            Paguyuban Dashboard v1.0
+            {APP_NAME} v1.0
           </p>
         </div>
       </aside>

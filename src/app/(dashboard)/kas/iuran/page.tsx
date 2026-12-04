@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import { mockDuesBills, mockHouses } from "@/lib/mock-data";
 import { DUES_BREAKDOWN } from "@/lib/constants";
-import { type DuesBill } from "@/lib/types";
+import { type DuesBill, type House } from "@/lib/types";
 import { formatCurrency, formatPeriodMonth, cn, getStatusBadgeColor, getStatusLabel } from "@/lib/utils";
 
 export default function IuranWargaPage() {
@@ -17,12 +17,14 @@ export default function IuranWargaPage() {
   const isWarga = user?.role === "warga";
 
   const [bills, setBills] = useState<DuesBill[]>(mockDuesBills);
+  const [housesList, setHousesList] = useState<House[]>(mockHouses);
 
   useEffect(() => {
     fetch("/api/kas/iuran")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.bills?.length) setBills(data.bills);
+        if (Array.isArray(data?.bills)) setBills(data.bills);
+        if (Array.isArray(data?.houses)) setHousesList(data.houses);
       })
       .catch(() => {});
   }, []);
@@ -33,7 +35,7 @@ export default function IuranWargaPage() {
   const periods = ["2024-12", "2024-11", "2024-10", "2024-09", "2024-08"];
 
   // Kewajiban khusus rumah warga yang sedang login
-  const myHouse = mockHouses.find((h) => h.id === user?.house_id);
+  const myHouse = user?.house || housesList.find((h) => h.id === user?.house_id);
   const myBills = bills.filter((b) => b.house_id === user?.house_id);
   const myUnpaidBills = myBills.filter((b) => b.status === "unpaid");
   const myTotalDue = myUnpaidBills.length * DUES_BREAKDOWN.total;
@@ -92,7 +94,7 @@ export default function IuranWargaPage() {
   const handleSendWA = (bill: DuesBill) => {
     const house = bill.house || mockHouses.find((h) => h.id === bill.house_id);
     const msg = encodeURIComponent(
-      `Kuitansi Digital Paguyuban\nBlok: ${house?.block_number}\nNama: ${house?.head_of_family}\nPeriode: ${formatPeriodMonth(bill.period_month)}\nRincian:\n- Uang Kas Warga: ${formatCurrency(DUES_BREAKDOWN.kas_warga)}\n- Uang Kebersihan: ${formatCurrency(DUES_BREAKDOWN.kebersihan)}\nTotal Nominal: ${formatCurrency(bill.amount)}\nStatus: LUNAS\nTerima kasih.`
+      `Kuitansi Digital Paguyuban Perumahan Bukit Tentrem (PATREM)\nJambean, Triwidadi, Pajangan, Bantul\n\nBlok: ${house?.block_number}\nNama: ${house?.head_of_family}\nPeriode: ${formatPeriodMonth(bill.period_month)}\nRincian:\n- Uang Kas Warga: ${formatCurrency(DUES_BREAKDOWN.kas_warga)}\n- Uang Kebersihan: ${formatCurrency(DUES_BREAKDOWN.kebersihan)}\nTotal Nominal: ${formatCurrency(bill.amount)}\nStatus: LUNAS\nTerima kasih.`
     );
     window.open(`https://wa.me/${house?.phone_wa?.replace(/^0/, "62")}?text=${msg}`, "_blank");
   };

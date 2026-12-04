@@ -2,18 +2,17 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Paguyuban Dashboard",
-    short_name: "Paguyuban",
-    description: "Sistem Manajemen Paguyuban Perumahan - Kas, Jimpitan & Inventaris",
+    name: "Paguyuban Perumahan Bukit Tentrem",
+    short_name: "PATREM",
+    description: "Sistem Manajemen Paguyuban Perumahan Bukit Tentrem - Kas, Jimpitan & Inventaris",
     start_url: "/dashboard",
     display: "standalone",
     background_color: "#ffffff",
     theme_color: "#2563eb",
     orientation: "portrait-primary",
     icons: [
-      { src: "/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
-      { src: "/icons/icon-512x512.png", sizes: "512x512", type: "image/png" },
-      { src: "/icons/icon-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/logo-patrem.jpg", sizes: "512x512", type: "image/jpeg" },
+      { src: "/logo-patrem.jpg", sizes: "512x512", type: "image/jpeg", purpose: "maskable" },
     ],
     categories: ["finance", "utilities"],
   };

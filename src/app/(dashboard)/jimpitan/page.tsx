@@ -6,9 +6,9 @@ import { QrCode, ScanLine, Calendar, Printer, CheckCircle, Clock, Lock } from "l
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
-import { mockJimpitanSessions, mockUsers, mockJimpitanLogs } from "@/lib/mock-data";
+import { mockJimpitanSessions, mockUsers, mockJimpitanLogs, mockHouses, mockPatrolSchedules } from "@/lib/mock-data";
 import { checkPatrolScanAccess } from "@/lib/patrol-access";
-import { type JimpitanSession } from "@/lib/types";
+import { type JimpitanSession, type House, type PatrolSchedule, type JimpitanLog, type User } from "@/lib/types";
 import { formatCurrency, formatDate, cn, getStatusBadgeColor, getStatusLabel } from "@/lib/utils";
 
 export default function JimpitanRekapPage() {
@@ -17,6 +17,10 @@ export default function JimpitanRekapPage() {
   const canGenerateQR = hasPermission("jimpitan", "generate_qr");
 
   const [sessions, setSessions] = useState<JimpitanSession[]>(mockJimpitanSessions);
+  const [logsList, setLogsList] = useState<JimpitanLog[]>(mockJimpitanLogs);
+  const [usersList, setUsersList] = useState<User[]>(mockUsers);
+  const [housesList, setHousesList] = useState<House[]>(mockHouses);
+  const [schedulesList, setSchedulesList] = useState<PatrolSchedule[]>(mockPatrolSchedules);
   const [selectedSessionId, setSelectedSessionId] = useState<string>("js-1");
   const [now, setNow] = useState<Date | null>(null);
 
@@ -26,17 +30,31 @@ export default function JimpitanRekapPage() {
     fetch("/api/jimpitan")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.sessions?.length) setSessions(data.sessions);
+        if (Array.isArray(data?.sessions)) {
+          setSessions(data.sessions);
+          if (data.sessions[0]?.id) setSelectedSessionId(data.sessions[0].id);
+        }
+        if (Array.isArray(data?.logs)) setLogsList(data.logs);
+        if (Array.isArray(data?.users)) setUsersList(data.users);
+        if (Array.isArray(data?.houses)) setHousesList(data.houses);
+      })
+      .catch(() => {});
+    fetch("/api/jimpitan/jadwal")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.schedules)) setSchedulesList(data.schedules);
       })
       .catch(() => {});
     return () => clearInterval(timer);
   }, []);
 
-  const scanAccess = now ? checkPatrolScanAccess(user, now) : null;
+  const scanAccess = now
+    ? checkPatrolScanAccess(user, now, { houses: housesList, schedules: schedulesList })
+    : null;
 
   const getUserName = (uid: string | null) => {
     if (!uid) return "-";
-    return mockUsers.find((u) => u.id === uid)?.full_name || uid;
+    return usersList.find((u) => u.id === uid)?.full_name || uid;
   };
 
   const handleVerifyHandover = async (sessionId: string) => {
@@ -209,7 +227,9 @@ export default function JimpitanRekapPage() {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
-            {mockJimpitanLogs.map((log) => (
+            {logsList
+              .filter((log) => log.session_id === selectedSessionId)
+              .map((log) => (
               <div key={log.id} className="border border-border rounded-lg p-3 text-center">
                 <p className="text-sm font-bold">{log.house?.block_number}</p>
                 <p className="text-xs text-muted-foreground truncate">{log.house?.head_of_family}</p>

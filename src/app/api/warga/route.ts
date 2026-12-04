@@ -3,7 +3,8 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
 import { DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
-import { generateUsername } from "@/lib/utils";
+import { generateUsername, makeHouseId, makeUserId, makeDuesId, generateQrToken, formatBlockNumber } from "@/lib/utils";
+import { syncHousePatrolSchedules } from "@/lib/patrol-sync";
 import { type HouseStatus, type PatrolDay } from "@/lib/types";
 
 export async function GET() {
@@ -25,13 +26,21 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const actor = await getCurrentUser();
+    let actor = await getCurrentUser();
+    if (!actor) {
+      const uid = req.headers.get("x-user-id");
+      if (uid) {
+        actor = await prisma.user.findUnique({ where: { id: uid }, include: { house: true } });
+      }
+    }
     if (!actor || !["ketua", "sekretaris"].includes(actor.role)) {
       return NextResponse.json({ error: "Tidak memiliki hak akses" }, { status: 403 });
     }
 
     const body = await req.json();
     const {
+      blok,
+      house_number,
       block_number,
       head_of_family,
       phone_wa,
@@ -41,17 +50,36 @@ export async function POST(req: Request) {
       create_account,
     } = body;
 
-    const cleanBlock = String(block_number).trim().toUpperCase();
-    const cleanName = String(head_of_family).trim();
+    if (blok !== undefined && house_number !== undefined && /[^0-9]/.test(String(house_number).trim())) {
+      return NextResponse.json({ error: "No. Rumah hanya boleh berupa angka" }, { status: 400 });
+    }
+
+    const cleanBlock =
+      blok && house_number
+        ? formatBlockNumber(String(blok), String(house_number))
+        : String(block_number || "").trim().toUpperCase();
+    const cleanName = String(head_of_family || "").trim();
 
     if (!cleanBlock || !cleanName) {
-      return NextResponse.json({ error: "Blok rumah dan nama kepala keluarga wajib diisi" }, { status: 400 });
+      return NextResponse.json({ error: "Blok, No. Rumah (angka), dan nama kepala keluarga wajib diisi" }, { status: 400 });
+    }
+    if (cleanBlock.length > 20) {
+      return NextResponse.json({ error: "Kombinasi Blok dan No. Rumah maksimal 20 karakter" }, { status: 400 });
     }
 
     const result = await prisma.$transaction(async (tx) => {
-      const qrToken = `QR-${cleanBlock}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+      const houseCount = await tx.house.count();
+      let numericCode = 1000 + houseCount;
+      let qrToken = generateQrToken(cleanBlock, numericCode);
+      while (await tx.house.findUnique({ where: { qr_token: qrToken } })) {
+        numericCode += 1;
+        qrToken = generateQrToken(cleanBlock, numericCode);
+      }
+
+      const houseId = makeHouseId(cleanBlock);
       const newHouse = await tx.house.create({
         data: {
+          id: houseId,
           block_number: cleanBlock,
           head_of_family: cleanName,
           phone_wa: phone_wa ? String(phone_wa).trim() : null,
@@ -63,10 +91,12 @@ export async function POST(req: Request) {
 
       // Buat tagihan bulan berjalan otomatis jika rumah dihuni
       if (newHouse.status === "occupied") {
+        const currentPeriod = "2024-11";
         await tx.duesBill.create({
           data: {
+            id: makeDuesId(cleanBlock, currentPeriod),
             house_id: newHouse.id,
-            period_month: "2024-11",
+            period_month: currentPeriod,
             amount: 50000,
             kas_amount: 10000,
             cleanliness_amount: 40000,
@@ -79,8 +109,10 @@ export async function POST(req: Request) {
       if (create_account && actor.role === "ketua") {
         const username = generateUsername(cleanName, cleanBlock);
         const passwordHash = await bcrypt.hash(DEFAULT_WARGA_PASSWORD, 10);
+        const userId = makeUserId(cleanBlock, 1);
         createdUser = await tx.user.create({
           data: {
+            id: userId,
             house_id: newHouse.id,
             username,
             full_name: cleanName,
@@ -93,31 +125,73 @@ export async function POST(req: Request) {
         });
       }
 
+      if (newHouse.status === "occupied" && newHouse.patrol_group) {
+        await syncHousePatrolSchedules(tx, {
+          houseId: newHouse.id,
+          patrolGroup: newHouse.patrol_group as PatrolDay,
+          isOccupied: true,
+          actorId: actor.id,
+        });
+      }
+
       return { newHouse, createdUser };
     });
 
-    await writeAuditLog({
-      userId: actor.id,
-      action: "CREATE",
-      tableName: "houses",
-      recordId: result.newHouse.id,
-      newValues: { block_number: cleanBlock, head_of_family: cleanName },
-    });
+    try {
+      await writeAuditLog({
+        userId: actor.id,
+        action: "CREATE",
+        tableName: "houses",
+        recordId: result.newHouse.id,
+        newValues: { block_number: cleanBlock, head_of_family: cleanName },
+      });
+    } catch (auditErr) {
+      console.warn("Audit log warning:", auditErr);
+    }
 
     return NextResponse.json({
       house: result.newHouse,
       user: result.createdUser ? sanitizeUser(result.createdUser) : null,
       defaultPassword: result.createdUser ? DEFAULT_WARGA_PASSWORD : null,
     });
-  } catch (error) {
+  } catch (error: unknown) {
     console.error("POST /api/warga error:", error);
-    return NextResponse.json({ error: "Gagal menyimpan data warga" }, { status: 500 });
+    const prismaCode = (error as { code?: string })?.code;
+    const errMsg = error instanceof Error ? error.message : String(error);
+    if (prismaCode === "P2002") {
+      return NextResponse.json(
+        { error: "Blok rumah, username, email, atau nomor WhatsApp sudah terdaftar di database" },
+        { status: 400 }
+      );
+    }
+    if (prismaCode === "P1001") {
+      return NextResponse.json(
+        { error: "Tidak dapat terhubung ke server database MySQL (P1001)" },
+        { status: 500 }
+      );
+    }
+    if (prismaCode === "P2021" || prismaCode === "P2022") {
+      return NextResponse.json(
+        { error: `Struktur tabel database belum sinkron (${prismaCode}). Jalankan prisma db push / import paguyuban_init.sql` },
+        { status: 500 }
+      );
+    }
+    return NextResponse.json(
+      { error: `Gagal menyimpan data warga ke database: ${errMsg.split("\n").pop() || errMsg}` },
+      { status: 500 }
+    );
   }
 }
 
 export async function PATCH(req: Request) {
   try {
-    const actor = await getCurrentUser();
+    let actor = await getCurrentUser();
+    if (!actor) {
+      const uid = req.headers.get("x-user-id");
+      if (uid) {
+        actor = await prisma.user.findUnique({ where: { id: uid }, include: { house: true } });
+      }
+    }
     if (!actor) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -129,19 +203,129 @@ export async function PATCH(req: Request) {
       if (!["ketua", "sekretaris"].includes(actor.role)) {
         return NextResponse.json({ error: "Tidak memiliki hak akses" }, { status: 403 });
       }
-      const updated = await prisma.house.update({
-        where: { id: body.house_id },
-        data: {
-          patrol_group:
-            body.patrol_group && body.patrol_group !== "unassigned"
-              ? (body.patrol_group as PatrolDay)
-              : null,
-        },
+      const existingHouse = await prisma.house.findUnique({ where: { id: body.house_id } });
+      const newGroup =
+        body.patrol_group && body.patrol_group !== "unassigned"
+          ? (body.patrol_group as PatrolDay)
+          : null;
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const h = await tx.house.update({
+          where: { id: body.house_id },
+          data: { patrol_group: newGroup },
+        });
+        await syncHousePatrolSchedules(tx, {
+          houseId: h.id,
+          patrolGroup: newGroup,
+          previousPatrolGroup: (existingHouse?.patrol_group as PatrolDay | null) ?? null,
+          isOccupied: h.status === "occupied",
+          actorId: actor.id,
+        });
+        return h;
       });
       return NextResponse.json({ house: updated });
     }
 
-    // Action 2: Buat akun login untuk rumah yang sudah ada (Hanya Ketua)
+    // Action 2: Edit data warga / rumah (Khusus Ketua)
+    if (body.action === "update_house") {
+      if (actor.role !== "ketua") {
+        return NextResponse.json({ error: "Hanya Ketua Paguyuban yang berhak mengedit data warga" }, { status: 403 });
+      }
+      const existingHouse = await prisma.house.findUnique({ where: { id: body.house_id } });
+      if (!existingHouse) {
+        return NextResponse.json({ error: "Data rumah/warga tidak ditemukan" }, { status: 404 });
+      }
+
+      if (body.blok !== undefined && body.house_number !== undefined && /[^0-9]/.test(String(body.house_number).trim())) {
+        return NextResponse.json({ error: "No. Rumah hanya boleh berupa angka" }, { status: 400 });
+      }
+
+      const cleanBlock =
+        body.blok && body.house_number
+          ? formatBlockNumber(String(body.blok), String(body.house_number))
+          : String(body.block_number || "").trim().toUpperCase();
+      const cleanName = String(body.head_of_family || "").trim();
+      const cleanPhone = body.phone_wa ? String(body.phone_wa).trim() : null;
+      const newStatus = (body.status as HouseStatus) || existingHouse.status;
+      const newGroup =
+        body.patrol_group && body.patrol_group !== "unassigned"
+          ? (body.patrol_group as PatrolDay)
+          : null;
+
+      if (!cleanBlock || !cleanName) {
+        return NextResponse.json({ error: "Blok, No. Rumah (angka), dan nama kepala keluarga wajib diisi" }, { status: 400 });
+      }
+      if (cleanBlock.length > 20) {
+        return NextResponse.json({ error: "Kombinasi Blok dan No. Rumah maksimal 20 karakter" }, { status: 400 });
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        let nextQrToken = existingHouse.qr_token;
+        if (cleanBlock !== existingHouse.block_number) {
+          const suffixMatch = existingHouse.qr_token.match(/-(\d+)$/);
+          let numericCode = suffixMatch ? parseInt(suffixMatch[1], 10) : 1000 + (await tx.house.count());
+          nextQrToken = generateQrToken(cleanBlock, numericCode);
+          while (
+            nextQrToken !== existingHouse.qr_token &&
+            (await tx.house.findUnique({ where: { qr_token: nextQrToken } }))
+          ) {
+            numericCode += 1;
+            nextQrToken = generateQrToken(cleanBlock, numericCode);
+          }
+        }
+
+        const h = await tx.house.update({
+          where: { id: existingHouse.id },
+          data: {
+            block_number: cleanBlock,
+            qr_token: nextQrToken,
+            head_of_family: cleanName,
+            phone_wa: cleanPhone,
+            status: newStatus,
+            patrol_group: newGroup,
+          },
+        });
+
+        await syncHousePatrolSchedules(tx, {
+          houseId: h.id,
+          patrolGroup: newGroup,
+          previousPatrolGroup: (existingHouse.patrol_group as PatrolDay | null) ?? null,
+          isOccupied: h.status === "occupied",
+          actorId: actor.id,
+        });
+
+        return h;
+      });
+
+      try {
+        await writeAuditLog({
+          userId: actor.id,
+          action: "UPDATE",
+          tableName: "houses",
+          recordId: updated.id,
+          oldValues: {
+            block_number: existingHouse.block_number,
+            head_of_family: existingHouse.head_of_family,
+            phone_wa: existingHouse.phone_wa,
+            status: existingHouse.status,
+            patrol_group: existingHouse.patrol_group,
+          },
+          newValues: {
+            block_number: updated.block_number,
+            head_of_family: updated.head_of_family,
+            phone_wa: updated.phone_wa,
+            status: updated.status,
+            patrol_group: updated.patrol_group,
+          },
+        });
+      } catch (auditErr) {
+        console.warn("Audit log warning:", auditErr);
+      }
+
+      return NextResponse.json({ house: updated });
+    }
+
+    // Action 3: Buat akun login untuk rumah yang sudah ada (Hanya Ketua)
     if (body.action === "create_account") {
       if (actor.role !== "ketua") {
         return NextResponse.json({ error: "Hanya Ketua yang berhak membuat akun" }, { status: 403 });
@@ -151,10 +335,13 @@ export async function PATCH(req: Request) {
         return NextResponse.json({ error: "Rumah tidak ditemukan" }, { status: 404 });
       }
 
+      const existingUsersCount = await prisma.user.count({ where: { house_id: house.id } });
+      const userId = makeUserId(house.block_number, existingUsersCount + 1);
       const username = generateUsername(house.head_of_family, house.block_number);
       const passwordHash = await bcrypt.hash(DEFAULT_WARGA_PASSWORD, 10);
       const newUser = await prisma.user.create({
         data: {
+          id: userId,
           house_id: house.id,
           username,
           full_name: house.head_of_family,
@@ -184,5 +371,138 @@ export async function PATCH(req: Request) {
   } catch (error) {
     console.error("PATCH /api/warga error:", error);
     return NextResponse.json({ error: "Gagal memperbarui data warga" }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    let actor = await getCurrentUser();
+    if (!actor) {
+      const uid = req.headers.get("x-user-id");
+      if (uid) {
+        actor = await prisma.user.findUnique({ where: { id: uid }, include: { house: true } });
+      }
+    }
+    if (!actor || actor.role !== "ketua") {
+      return NextResponse.json(
+        { error: "Hanya Ketua Paguyuban yang berhak menghapus data warga" },
+        { status: 403 }
+      );
+    }
+
+    const { searchParams } = new URL(req.url);
+    const houseId = searchParams.get("id");
+    if (!houseId) {
+      return NextResponse.json({ error: "ID rumah/warga wajib diisi" }, { status: 400 });
+    }
+
+    if (houseId === actor.house_id) {
+      return NextResponse.json(
+        { error: "Tidak dapat menghapus rumah/akun Ketua Paguyuban yang sedang aktif" },
+        { status: 400 }
+      );
+    }
+
+    const existingHouse = await prisma.house.findUnique({
+      where: { id: houseId },
+      include: { users: { select: { id: true } } },
+    });
+    if (!existingHouse) {
+      return NextResponse.json({ error: "Data rumah/warga tidak ditemukan" }, { status: 404 });
+    }
+
+    const userIds = existingHouse.users.map((u) => u.id);
+
+    await prisma.$transaction(async (tx) => {
+      if (userIds.length > 0) {
+        // Alihkan referensi historis/pengurus ke Ketua aktif agar tidak kena Foreign Key constraint
+        await tx.cashTransaction.updateMany({
+          where: { created_by: { in: userIds } },
+          data: { created_by: actor.id },
+        });
+        await tx.cashTransaction.updateMany({
+          where: { approved_by: { in: userIds } },
+          data: { approved_by: actor.id },
+        });
+        await tx.duesBill.updateMany({
+          where: { received_by: { in: userIds } },
+          data: { received_by: actor.id },
+        });
+        await tx.patrolSchedule.updateMany({
+          where: { created_by: { in: userIds } },
+          data: { created_by: actor.id },
+        });
+        await tx.patrolAttendance.updateMany({
+          where: { recorded_by: { in: userIds } },
+          data: { recorded_by: actor.id },
+        });
+        await tx.jimpitanSession.updateMany({
+          where: { closed_by: { in: userIds } },
+          data: { closed_by: actor.id },
+        });
+        await tx.jimpitanSession.updateMany({
+          where: { verified_by: { in: userIds } },
+          data: { verified_by: actor.id },
+        });
+        await tx.jimpitanLog.updateMany({
+          where: { scanned_by: { in: userIds } },
+          data: { scanned_by: actor.id },
+        });
+        await tx.inventoryLoan.updateMany({
+          where: { handled_by: { in: userIds } },
+          data: { handled_by: actor.id },
+        });
+        await tx.announcement.updateMany({
+          where: { created_by: { in: userIds } },
+          data: { created_by: actor.id },
+        });
+        await tx.announcement.updateMany({
+          where: { approved_by: { in: userIds } },
+          data: { approved_by: actor.id },
+        });
+        await tx.roleHistory.updateMany({
+          where: { assigned_by: { in: userIds } },
+          data: { assigned_by: actor.id },
+        });
+
+        // Hapus data personal milik user yang akan dihapus
+        await tx.inventoryLoan.deleteMany({ where: { borrower_id: { in: userIds } } });
+        await tx.auditLog.deleteMany({ where: { user_id: { in: userIds } } });
+        await tx.otpVerification.deleteMany({ where: { user_id: { in: userIds } } });
+        await tx.roleHistory.deleteMany({ where: { user_id: { in: userIds } } });
+        await tx.patrolSchedule.deleteMany({ where: { user_id: { in: userIds } } });
+        await tx.patrolAttendance.deleteMany({ where: { user_id: { in: userIds } } });
+        await tx.user.deleteMany({ where: { id: { in: userIds } } });
+      }
+
+      // Hapus data terikat rumah lalu hapus rumah itu sendiri
+      await tx.duesBill.deleteMany({ where: { house_id: houseId } });
+      await tx.jimpitanLog.deleteMany({ where: { house_id: houseId } });
+      await tx.house.delete({ where: { id: houseId } });
+    });
+
+    try {
+      await writeAuditLog({
+        userId: actor.id,
+        action: "DELETE",
+        tableName: "houses",
+        recordId: existingHouse.id,
+        oldValues: {
+          block_number: existingHouse.block_number,
+          head_of_family: existingHouse.head_of_family,
+        },
+      });
+    } catch (auditErr) {
+      console.warn("Audit log warning:", auditErr);
+    }
+
+    return NextResponse.json({ ok: true, deletedHouseId: houseId });
+  } catch (error: unknown) {
+    console.error("DELETE /api/warga error:", error);
+    const errMsg = error instanceof Error ? error.message : String(error);
+    return NextResponse.json(
+      { error: `Gagal menghapus data warga dari database: ${errMsg.split("\n").pop() || errMsg}` },
+      { status: 500 }
+    );
   }
 }

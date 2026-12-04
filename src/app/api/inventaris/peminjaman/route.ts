@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
+import { makeRecordId } from "@/lib/utils";
 
 export async function GET() {
   try {
@@ -47,6 +48,7 @@ export async function POST(req: Request) {
 
     const loan = await prisma.inventoryLoan.create({
       data: {
+        id: makeRecordId("loan"),
         item_id,
         borrower_id: actor.id,
         qty: reqQty,

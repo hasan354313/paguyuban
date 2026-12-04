@@ -9,10 +9,10 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
-import { mockHouses } from "@/lib/mock-data";
+import { mockHouses, mockPatrolSchedules } from "@/lib/mock-data";
 import { JIMPITAN_NOMINALS, PATROL_DAYS } from "@/lib/constants";
 import { checkPatrolScanAccess } from "@/lib/patrol-access";
-import { type PatrolDay, type PatrolAttendanceStatus } from "@/lib/types";
+import { type PatrolDay, type PatrolAttendanceStatus, type House, type PatrolSchedule } from "@/lib/types";
 import { formatCurrency, cn } from "@/lib/utils";
 
 interface ScannedEntry {
@@ -32,6 +32,8 @@ interface MemberAttendanceDraft {
 export default function JimpitanScanPage() {
   const { user } = useAuth();
   const [now, setNow] = useState<Date | null>(null);
+  const [housesList, setHousesList] = useState<House[]>(mockHouses);
+  const [schedulesList, setSchedulesList] = useState<PatrolSchedule[]>(mockPatrolSchedules);
   const [selectedHouseId, setSelectedHouseId] = useState<string>(mockHouses[0].id);
   const [selectedNominal, setSelectedNominal] = useState<number>(2000);
   const [customNominal, setCustomNominal] = useState<string>("");
@@ -52,10 +54,19 @@ export default function JimpitanScanPage() {
     };
     updateClock();
     const timer = setInterval(updateClock, 1000);
+    fetch("/api/jimpitan/jadwal")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.houses?.length) setHousesList(data.houses);
+        if (data?.schedules?.length) setSchedulesList(data.schedules);
+      })
+      .catch(() => {});
     return () => clearInterval(timer);
   }, []);
 
-  const access = now ? checkPatrolScanAccess(user, now) : null;
+  const access = now
+    ? checkPatrolScanAccess(user, now, { houses: housesList, schedules: schedulesList })
+    : null;
 
   useEffect(() => {
     if (access?.activePatrolDay) {
@@ -128,7 +139,7 @@ export default function JimpitanScanPage() {
     );
   }
 
-  const occupiedHouses = mockHouses.filter((h) => h.status === "occupied");
+  const occupiedHouses = housesList.filter((h) => h.status === "occupied");
   const alreadyScannedIds = new Set(scannedList.map((s) => s.houseId));
   const totalCollected = scannedList.reduce((acc, s) => acc + s.amount, 0);
   const emptyCount = scannedList.filter((s) => s.isEmpty).length;

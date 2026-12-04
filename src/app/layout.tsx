@@ -22,15 +22,19 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: {
-    default: "Paguyuban Dashboard",
-    template: "%s | Paguyuban Dashboard",
+    default: "Paguyuban Perumahan Bukit Tentrem",
+    template: "%s | Paguyuban Perumahan Bukit Tentrem",
   },
-  description: "Sistem Manajemen Paguyuban Perumahan - Kas, Jimpitan & Inventaris",
+  description: "Sistem Manajemen Paguyuban Perumahan Bukit Tentrem - Kas, Jimpitan & Inventaris",
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: "/logo-patrem.jpg",
+    apple: "/logo-patrem.jpg",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Paguyuban",
+    title: "Paguyuban Bukit Tentrem",
   },
 };
 

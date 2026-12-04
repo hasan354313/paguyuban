@@ -1,17 +1,31 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Printer, Search } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { mockHouses } from "@/lib/mock-data";
+import { type House } from "@/lib/types";
+import { BrandLogo, DocumentHeader } from "@/components/brand-logo";
 
 export default function QRGeneratorPage() {
+  const [houses, setHouses] = useState<House[]>(mockHouses);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const filteredHouses = mockHouses.filter((h) => {
+  useEffect(() => {
+    fetch("/api/warga")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.houses)) {
+          setHouses(data.houses);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const filteredHouses = houses.filter((h) => {
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -29,7 +43,9 @@ export default function QRGeneratorPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Generator Stiker QR Rumah</h1>
-          <p className="text-sm text-muted-foreground">Cetak stiker QR unik untuk ditempel pada kotak jimpitan setiap rumah</p>
+          <p className="text-sm text-muted-foreground">
+            Cetak stiker QR unik untuk ditempel pada kotak jimpitan setiap rumah ({filteredHouses.length} rumah)
+          </p>
         </div>
         <div className="flex gap-2">
           <div className="relative w-56">
@@ -48,13 +64,29 @@ export default function QRGeneratorPage() {
         </div>
       </div>
 
+      {/* Kop Dokumen Resmi saat Cetak */}
+      <div className="hidden print:block">
+        <DocumentHeader
+          documentTitle="Stiker QR Kotak Jimpitan Rumah"
+          documentSubtitle={`${filteredHouses.length} Rumah`}
+        />
+      </div>
+
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 print:grid-cols-3 print:gap-3">
         {filteredHouses.map((house) => (
           <Card key={house.id} className="text-center break-inside-avoid print:shadow-none print:border-gray-300">
             <CardContent className="p-4 flex flex-col items-center">
-              <span className="text-xs font-bold uppercase tracking-wider text-primary mb-2">
-                Jimpitan Paguyuban
-              </span>
+              <div className="flex items-center gap-1.5 mb-2">
+                <BrandLogo size="xs" />
+                <div className="text-left leading-none">
+                  <span className="block text-[9px] font-bold uppercase tracking-wider text-primary">
+                    Jimpitan PATREM
+                  </span>
+                  <span className="block text-[8px] text-muted-foreground">
+                    Bukit Tentrem
+                  </span>
+                </div>
+              </div>
               <div className="p-2 bg-white rounded-lg border">
                 <QRCodeSVG value={house.qr_token} size={110} level="M" />
               </div>

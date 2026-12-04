@@ -61,7 +61,7 @@ export default function DashboardPage() {
   ];
 
   const isWarga = user?.role === "warga";
-  const myHouse = mockHouses.find((h) => h.id === user?.house_id);
+  const myHouse = user?.house || mockHouses.find((h) => h.id === user?.house_id);
   const myUnpaidBills = isWarga
     ? apiUnpaidBills ?? mockDuesBills.filter((b) => b.house_id === user?.house_id && b.status === "unpaid")
     : [];
@@ -80,7 +80,7 @@ export default function DashboardPage() {
       {/* Page Title */}
       <div>
         <h1 className="text-2xl font-bold text-foreground">Dashboard</h1>
-        <p className="text-sm text-muted-foreground">Ringkasan real-time paguyuban perumahan</p>
+        <p className="text-sm text-muted-foreground">Ringkasan real-time Paguyuban Perumahan Bukit Tentrem</p>
       </div>
 
       {/* Kewajiban Iuran Warga (Khusus Dashboard Warga) */}

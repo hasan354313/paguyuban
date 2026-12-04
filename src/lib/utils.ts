@@ -160,3 +160,49 @@ export function generateUsername(fullName: string, blockNumber: string): string 
     .replace(/[^a-z0-9]/g, "");
   return cleanBlock ? `${cleanName}.${cleanBlock}` : cleanName;
 }
+
+export function cleanBlockCode(blockNumber: string): string {
+  return blockNumber.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+export function formatBlockNumber(blok: string, houseNumber: string): string {
+  const cleanBlok = blok.trim().toUpperCase().replace(/[^A-Z]/g, "").slice(0, 1);
+  const cleanNo = houseNumber.replace(/\D/g, "");
+  if (!cleanBlok || !cleanNo) return "";
+  return `${cleanBlok}-${cleanNo}`;
+}
+
+export function parseBlockNumber(blockNumber: string): { blok: string; houseNumber: string } {
+  const trimmed = blockNumber.trim().toUpperCase();
+  const match = trimmed.match(/^([A-Z])[-\s]*(.*)$/);
+  if (match) {
+    return { blok: match[1], houseNumber: match[2] || "" };
+  }
+  return { blok: "A", houseNumber: trimmed };
+}
+
+export function makeHouseId(blockNumber: string): string {
+  return `house-${cleanBlockCode(blockNumber)}`;
+}
+
+export function makeUserId(blockNumber: string, seq = 1): string {
+  const code = cleanBlockCode(blockNumber);
+  return seq <= 1 ? `usr-${code}` : `usr-${code}-${seq}`;
+}
+
+export function makeDuesId(blockNumber: string, periodMonth: string): string {
+  return `dues-${cleanBlockCode(blockNumber)}-${periodMonth}`;
+}
+
+export function generateQrToken(blockNumber: string, numericCode: number): string {
+  return `QR-${cleanBlockCode(blockNumber)}-${numericCode}`;
+}
+
+export function makeRecordId(prefix: string): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+  return `${prefix}-${y}${m}${d}-${rand}`;
+}

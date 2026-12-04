@@ -1,14 +1,15 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Calendar, Plus, Trash2, Users, AlertCircle, Shield } from "lucide-react";
+import { Calendar, Plus, Trash2, Users, AlertCircle, Shield, Clock } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
 import { mockPatrolSchedules, mockUsers, mockHouses } from "@/lib/mock-data";
 import { PATROL_DAYS } from "@/lib/constants";
-import { type PatrolSchedule, type House, type PatrolDay } from "@/lib/types";
+import { getActiveSessionInfo } from "@/lib/patrol-access";
+import { type PatrolSchedule, type House, type PatrolDay, type User } from "@/lib/types";
 import { formatDate, generateId, cn } from "@/lib/utils";
 
 export default function JadwalRondaPage() {
@@ -17,26 +18,38 @@ export default function JadwalRondaPage() {
 
   const [houses, setHouses] = useState<House[]>(mockHouses);
   const [schedules, setSchedules] = useState<PatrolSchedule[]>(mockPatrolSchedules);
+  const [usersList, setUsersList] = useState<User[]>(mockUsers);
+  const [now, setNow] = useState<Date | null>(null);
+  const [selectedDay, setSelectedDay] = useState<PatrolDay>("senin");
+  const [newDate, setNewDate] = useState<string>("2024-11-25");
+  const [newUserId, setNewUserId] = useState<string>("usr-8");
 
   useEffect(() => {
+    const current = new Date();
+    setNow(current);
+    const info = getActiveSessionInfo(current);
+    setSelectedDay(info.activePatrolDay);
+    setNewDate(info.sessionDateStr);
+
+    const timer = setInterval(() => setNow(new Date()), 1000);
     fetch("/api/jimpitan/jadwal")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.houses?.length) setHouses(data.houses);
         if (data?.schedules?.length) setSchedules(data.schedules);
+        if (data?.users?.length) setUsersList(data.users);
       })
       .catch(() => {});
+    return () => clearInterval(timer);
   }, []);
-  const [selectedDay, setSelectedDay] = useState<PatrolDay>("senin");
-  const [newDate, setNewDate] = useState<string>("2024-11-25");
-  const [newUserId, setNewUserId] = useState<string>("usr-8");
 
-  const wargaUsers = mockUsers.filter((u) => u.is_active);
+  const activeInfo = now ? getActiveSessionInfo(now) : null;
+  const wargaUsers = usersList.filter((u) => u.is_active);
   const occupiedHouses = houses.filter((h) => h.status === "occupied");
   const unassignedHouses = occupiedHouses.filter((h) => !h.patrol_group);
 
   const getUserName = (uid: string) => {
-    return mockUsers.find((u) => u.id === uid)?.full_name || uid;
+    return usersList.find((u) => u.id === uid)?.full_name || uid;
   };
 
   const handleAssignGroup = (houseId: string, day: string) => {
@@ -97,11 +110,38 @@ export default function JadwalRondaPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">Jadwal Ronda Mingguan & Harian</h1>
+        <h1 className="text-2xl font-bold text-foreground">Jadwal Ronda Mingguan &amp; Harian</h1>
         <p className="text-sm text-muted-foreground">
-          Pembagian grup ronda selama seminggu (Senin – Minggu) untuk masing-masing warga serta penjadwalan petugas Scan QR
+          Pembagian grup ronda selama seminggu (Senin – Minggu) tersinkron dengan waktu terkini
         </p>
       </div>
+
+      {now && activeInfo && (
+        <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Clock className="w-5 h-5 text-primary shrink-0" />
+            <div>
+              <p className="text-sm font-semibold">
+                Jadwal Aktif Malam Ini: <span className="text-primary">Grup {activeInfo.activePatrolLabel}</span>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {now.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} •{" "}
+                <span className="font-mono font-semibold">{now.toLocaleTimeString("id-ID")}</span>
+              </p>
+            </div>
+          </div>
+          <span
+            className={cn(
+              "text-xs px-3 py-1 rounded-full font-semibold self-start sm:self-center",
+              activeInfo.isWithinPatrolHours
+                ? "bg-green-100 text-green-800"
+                : "bg-muted text-muted-foreground"
+            )}
+          >
+            {activeInfo.isWithinPatrolHours ? "Jam Ronda Aktif (19:00 – 05:00)" : "Di Luar Jam Ronda (19:00 – 05:00)"}
+          </span>
+        </div>
+      )}
 
       {/* Unassigned Residents Alert / Section */}
       {unassignedHouses.length > 0 && (
@@ -165,18 +205,26 @@ export default function JadwalRondaPage() {
             {PATROL_DAYS.map((day) => {
               const count = occupiedHouses.filter((h) => h.patrol_group === day.value).length;
               const isSelected = selectedDay === day.value;
+              const isTonight = activeInfo?.activePatrolDay === day.value;
               return (
                 <button
                   key={day.value}
                   onClick={() => setSelectedDay(day.value)}
                   className={cn(
-                    "p-3 rounded-xl border text-left transition-colors cursor-pointer",
+                    "p-3 rounded-xl border text-left transition-colors cursor-pointer relative",
                     isSelected
                       ? "bg-primary text-primary-foreground border-primary"
                       : "bg-background hover:bg-muted border-border"
                   )}
                 >
-                  <p className="text-xs font-medium opacity-80">Malam</p>
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="text-xs font-medium opacity-80">Malam</p>
+                    {isTonight && (
+                      <span className={cn("text-[9px] px-1.5 py-0.5 rounded font-bold uppercase", isSelected ? "bg-white/20 text-white" : "bg-green-100 text-green-800")}>
+                        Hari Ini
+                      </span>
+                    )}
+                  </div>
                   <p className="text-sm font-bold">{day.shortLabel}</p>
                   <p className={cn("text-[11px] mt-1", isSelected ? "text-primary-foreground/90" : "text-muted-foreground")}>
                     {count} Warga

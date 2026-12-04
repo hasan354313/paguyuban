@@ -4,22 +4,14 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Home, KeyRound, User as UserIcon, Lock, ArrowLeft, Eye, EyeOff,
-  AlertCircle, CheckCircle2, ShieldCheck
+  AlertCircle, CheckCircle2
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
-import { DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
-
-const DEMO_ACCOUNTS = [
-  { label: "Ketua", username: "budi.santoso.a01" },
-  { label: "Wakil", username: "siti.rahayu.a02" },
-  { label: "Sekretaris", username: "ahmad.fauzi.a03" },
-  { label: "Bendahara", username: "rudi.hartono.a05" },
-  { label: "Inventaris", username: "eko.prasetyo.a07" },
-  { label: "Warga", username: "sri.wahyuni.a08" },
-];
+import { DEFAULT_WARGA_PASSWORD, APP_NAME, APP_SHORT_NAME, APP_ADDRESS } from "@/lib/constants";
+import { BrandLogo } from "@/components/brand-logo";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -120,10 +112,11 @@ export default function LoginPage() {
       <div className="w-full max-w-md space-y-4">
         <Card className="shadow-xl border-border/80">
           <CardHeader className="text-center space-y-2 pb-4">
-            <div className="w-12 h-12 bg-primary rounded-xl flex items-center justify-center mx-auto shadow-sm">
-              <Home className="w-6 h-6 text-primary-foreground" />
-            </div>
-            <CardTitle className="text-xl font-bold">Paguyuban Dashboard</CardTitle>
+            <BrandLogo size="xl" className="mx-auto" />
+            <CardTitle className="text-xl font-bold">{APP_NAME}</CardTitle>
+            <p className="text-[11px] font-medium text-muted-foreground">
+              {APP_SHORT_NAME} • {APP_ADDRESS}
+            </p>
             <CardDescription>
               {mode === "login"
                 ? "Masuk untuk mengakses kas, jimpitan ronda & inventaris perumahan"
@@ -208,32 +201,6 @@ export default function LoginPage() {
                     {isLoading ? "Memverifikasi..." : "Masuk ke Dashboard"}
                   </Button>
                 </form>
-
-                {/* Quick Demo Account Selector */}
-                <div className="pt-4 border-t border-border space-y-2">
-                  <p className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-                    Isi Cepat Akun Demo (Password: {DEFAULT_WARGA_PASSWORD})
-                  </p>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {DEMO_ACCOUNTS.map((acc) => (
-                      <Button
-                        key={acc.username}
-                        type="button"
-                        size="sm"
-                        variant={identifier === acc.username ? "default" : "outline"}
-                        className="text-xs h-8"
-                        onClick={() => {
-                          setIdentifier(acc.username);
-                          setPassword(DEFAULT_WARGA_PASSWORD);
-                          setErrorMsg(null);
-                        }}
-                      >
-                        {acc.label}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
               </>
             ) : (
               <form onSubmit={handleResetPasswordSubmit} className="space-y-4">

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
 import { mockPatrolAttendances, mockUsers, mockHouses } from "@/lib/mock-data";
-import { type PatrolAttendance, type PatrolAttendanceStatus } from "@/lib/types";
+import { type PatrolAttendance, type PatrolAttendanceStatus, type User, type House } from "@/lib/types";
 import { formatDate, cn, generateId, getRoleName } from "@/lib/utils";
 
 const attendanceBadgeMap: Record<PatrolAttendanceStatus, { label: string; className: string }> = {
@@ -23,12 +23,18 @@ export default function AbsensiRondaPage() {
   const canManage = hasPermission("jimpitan", "manage_schedule");
 
   const [attendances, setAttendances] = useState<PatrolAttendance[]>(mockPatrolAttendances);
+  const [usersList, setUsersList] = useState<User[]>(mockUsers);
+  const [housesList, setHousesList] = useState<House[]>(mockHouses);
 
   useEffect(() => {
+    const today = new Date().toISOString().split("T")[0];
+    setFormDate(today);
     fetch("/api/jimpitan/absensi")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.attendances?.length) setAttendances(data.attendances);
+        if (Array.isArray(data?.attendances)) setAttendances(data.attendances);
+        if (Array.isArray(data?.users)) setUsersList(data.users);
+        if (Array.isArray(data?.houses)) setHousesList(data.houses);
       })
       .catch(() => {});
   }, []);
@@ -42,10 +48,10 @@ export default function AbsensiRondaPage() {
   const [formStatus, setFormStatus] = useState<PatrolAttendanceStatus>("hadir");
   const [formNotes, setFormNotes] = useState("");
 
-  const getUser = (uid: string) => mockUsers.find((u) => u.id === uid);
+  const getUser = (uid: string) => usersList.find((u) => u.id === uid);
   const getHouseBlock = (houseId?: string) => {
     if (!houseId) return "-";
-    return mockHouses.find((h) => h.id === houseId)?.block_number || "-";
+    return housesList.find((h) => h.id === houseId)?.block_number || "-";
   };
 
   const filtered = attendances.filter((a) => {

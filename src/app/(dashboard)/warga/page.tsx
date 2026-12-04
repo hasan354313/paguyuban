@@ -1,15 +1,15 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Search, Plus, Home, Phone, Shield, UserPlus, CheckCircle2 } from "lucide-react";
+import { Search, Plus, Home, Phone, Shield, UserPlus, CheckCircle2, AlertCircle, Pencil, X, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import { mockHouses, mockUsers } from "@/lib/mock-data";
-import { PATROL_DAYS, DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
+import { PATROL_DAYS, DEFAULT_WARGA_PASSWORD, BLOCK_LETTERS } from "@/lib/constants";
 import { type House, type HouseStatus, type PatrolDay, type User } from "@/lib/types";
-import { cn, getStatusBadgeColor, getStatusLabel, generateId, generateUsername } from "@/lib/utils";
+import { cn, getStatusBadgeColor, getStatusLabel, generateId, generateUsername, formatBlockNumber, parseBlockNumber } from "@/lib/utils";
 
 export default function DataWargaPage() {
   const { user, hasPermission } = useAuth();
@@ -23,8 +23,8 @@ export default function DataWargaPage() {
     fetch("/api/warga")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.houses?.length) setHouses(data.houses);
-        if (data?.users?.length) setUsers(data.users);
+        if (Array.isArray(data?.houses)) setHouses(data.houses);
+        if (Array.isArray(data?.users)) setUsers(data.users);
       })
       .catch(() => {});
   }, []);
@@ -33,7 +33,8 @@ export default function DataWargaPage() {
   const [showForm, setShowForm] = useState(false);
 
   // Satu form terpadu (Data Rumah/Warga + Akun Login)
-  const [blockNumber, setBlockNumber] = useState("");
+  const [selectedBlock, setSelectedBlock] = useState("A");
+  const [houseNumber, setHouseNumber] = useState("");
   const [headOfFamily, setHeadOfFamily] = useState("");
   const [phoneWa, setPhoneWa] = useState("");
   const [email, setEmail] = useState("");
@@ -47,6 +48,23 @@ export default function DataWargaPage() {
     password: string;
     blockNumber: string;
   } | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Form edit data warga (Khusus Ketua)
+  const [editingHouse, setEditingHouse] = useState<House | null>(null);
+  const [editBlockLetter, setEditBlockLetter] = useState("A");
+  const [editHouseNumber, setEditHouseNumber] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editStatus, setEditStatus] = useState<HouseStatus>("occupied");
+  const [editGroup, setEditGroup] = useState<string>("unassigned");
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  // Modal konfirmasi hapus warga (Khusus Ketua)
+  const [deletingHouse, setDeletingHouse] = useState<House | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const filtered = houses.filter((h) => {
     if (groupFilter === "unassigned" && h.patrol_group) return false;
@@ -66,13 +84,23 @@ export default function DataWargaPage() {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanBlock = blockNumber.toUpperCase();
+    setErrorMsg(null);
+    const cleanBlock = formatBlockNumber(selectedBlock, houseNumber);
+    if (!cleanBlock) {
+      setErrorMsg("Blok dan No. Rumah wajib diisi.");
+      return;
+    }
 
     try {
       const res = await fetch("/api/warga", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(user?.id ? { "x-user-id": user.id } : {}),
+        },
         body: JSON.stringify({
+          blok: selectedBlock,
+          house_number: houseNumber,
           block_number: cleanBlock,
           head_of_family: headOfFamily,
           phone_wa: phoneWa,
@@ -82,115 +110,65 @@ export default function DataWargaPage() {
           create_account: isKetua && alsoCreateAccount,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.house) setHouses((prev) => [data.house, ...prev]);
-        if (data.user) {
-          setUsers((prev) => [data.user, ...prev]);
-          setCreatedAccountInfo({
-            fullName: data.user.full_name,
-            username: data.user.username,
-            password: data.defaultPassword || DEFAULT_WARGA_PASSWORD,
-            blockNumber: cleanBlock,
-          });
-        }
-        setShowForm(false);
-        setBlockNumber("");
-        setHeadOfFamily("");
-        setPhoneWa("");
-        setEmail("");
-        setPatrolGroup("unassigned");
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Gagal menyimpan data warga ke database.");
         return;
       }
+      if (data.house) setHouses((prev) => [data.house, ...prev]);
+      if (data.user) {
+        setUsers((prev) => [data.user, ...prev]);
+        setCreatedAccountInfo({
+          fullName: data.user.full_name,
+          username: data.user.username,
+          password: data.defaultPassword || DEFAULT_WARGA_PASSWORD,
+          blockNumber: cleanBlock,
+        });
+      }
+      setShowForm(false);
+      setSelectedBlock("A");
+      setHouseNumber("");
+      setHeadOfFamily("");
+      setPhoneWa("");
+      setEmail("");
+      setPatrolGroup("unassigned");
+      return;
     } catch {
-      // Fallback local state jika DB belum aktif
+      setErrorMsg("Tidak dapat terhubung ke server/database.");
+      return;
     }
-
-    const newHouseId = `house-${generateId()}`;
-    const newHouse: House = {
-      id: newHouseId,
-      block_number: cleanBlock,
-      head_of_family: headOfFamily,
-      phone_wa: phoneWa,
-      status,
-      patrol_group: patrolGroup === "unassigned" ? null : (patrolGroup as PatrolDay),
-      qr_token: `QR-${cleanBlock}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-    };
-    setHouses((prev) => [newHouse, ...prev]);
-
-    // Hanya Ketua yang dapat membuatkan akun
-    if (isKetua && alsoCreateAccount) {
-      const uname = generateUsername(headOfFamily, cleanBlock);
-      const newUser: User = {
-        id: `usr-${generateId()}`,
-        house_id: newHouseId,
-        username: uname,
-        full_name: headOfFamily,
-        email: email.trim() || `${uname}@paguyuban.id`,
-        phone_wa: phoneWa || "-",
-        role: "warga",
-        is_active: true,
-        created_at: new Date().toISOString(),
-      };
-      setUsers((prev) => [newUser, ...prev]);
-      setCreatedAccountInfo({
-        fullName: headOfFamily,
-        username: uname,
-        password: DEFAULT_WARGA_PASSWORD,
-        blockNumber: cleanBlock,
-      });
-    }
-
-    setShowForm(false);
-    setBlockNumber("");
-    setHeadOfFamily("");
-    setPhoneWa("");
-    setEmail("");
-    setPatrolGroup("unassigned");
   };
 
   const handleQuickCreateAccount = async (house: House) => {
     if (!isKetua) return;
+    setErrorMsg(null);
     try {
       const res = await fetch("/api/warga", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(user?.id ? { "x-user-id": user.id } : {}),
+        },
         body: JSON.stringify({ action: "create_account", house_id: house.id }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.user) {
-          setUsers((prev) => [data.user, ...prev]);
-          setCreatedAccountInfo({
-            fullName: data.user.full_name,
-            username: data.user.username,
-            password: data.defaultPassword || DEFAULT_WARGA_PASSWORD,
-            blockNumber: house.block_number,
-          });
-          return;
-        }
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Gagal membuat akun warga.");
+        return;
       }
-    } catch {}
-
-    const uname = generateUsername(house.head_of_family, house.block_number);
-    const newUser: User = {
-      id: `usr-${generateId()}`,
-      house_id: house.id,
-      username: uname,
-      full_name: house.head_of_family,
-      email: `${uname}@paguyuban.id`,
-      phone_wa: house.phone_wa || "-",
-      role: "warga",
-      is_active: true,
-      created_at: new Date().toISOString(),
-    };
-    setUsers((prev) => [newUser, ...prev]);
-    setCreatedAccountInfo({
-      fullName: house.head_of_family,
-      username: uname,
-      password: DEFAULT_WARGA_PASSWORD,
-      blockNumber: house.block_number,
-    });
+      if (data.user) {
+        setUsers((prev) => [data.user, ...prev]);
+        setCreatedAccountInfo({
+          fullName: data.user.full_name,
+          username: data.user.username,
+          password: data.defaultPassword || DEFAULT_WARGA_PASSWORD,
+          blockNumber: house.block_number,
+        });
+        return;
+      }
+    } catch {
+      setErrorMsg("Tidak dapat terhubung ke server/database.");
+    }
   };
 
   const handleGroupChange = async (houseId: string, value: string) => {
@@ -203,7 +181,10 @@ export default function DataWargaPage() {
     );
     fetch("/api/warga", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(user?.id ? { "x-user-id": user.id } : {}),
+      },
       body: JSON.stringify({
         action: "update_patrol_group",
         house_id: houseId,
@@ -212,14 +193,113 @@ export default function DataWargaPage() {
     }).catch(() => {});
   };
 
+  const handleStartEdit = (house: House) => {
+    if (!isKetua) return;
+    const parsed = parseBlockNumber(house.block_number);
+    setEditingHouse(house);
+    setEditBlockLetter(BLOCK_LETTERS.includes(parsed.blok) ? parsed.blok : "A");
+    setEditHouseNumber(parsed.houseNumber);
+    setEditName(house.head_of_family);
+    setEditPhone(house.phone_wa || "");
+    setEditStatus(house.status);
+    setEditGroup(house.patrol_group || "unassigned");
+    setShowForm(false);
+    setErrorMsg(null);
+    setEditError(null);
+    setSuccessMsg(null);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isKetua || !editingHouse || isSavingEdit) return;
+    setEditError(null);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    const cleanBlock = formatBlockNumber(editBlockLetter, editHouseNumber);
+    if (!cleanBlock) {
+      setEditError("Blok dan No. Rumah wajib diisi.");
+      return;
+    }
+    setIsSavingEdit(true);
+
+    try {
+      const res = await fetch("/api/warga", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...(user?.id ? { "x-user-id": user.id } : {}),
+        },
+        body: JSON.stringify({
+          action: "update_house",
+          house_id: editingHouse.id,
+          blok: editBlockLetter,
+          house_number: editHouseNumber,
+          block_number: cleanBlock,
+          head_of_family: editName,
+          phone_wa: editPhone,
+          status: editStatus,
+          patrol_group: editGroup,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error || "Gagal memperbarui data warga.");
+        return;
+      }
+      if (data.house) {
+        setHouses((prev) => prev.map((h) => (h.id === editingHouse.id ? data.house : h)));
+        setSuccessMsg(`Data warga Blok ${data.house.block_number} (${data.house.head_of_family}) berhasil diperbarui.`);
+        setEditingHouse(null);
+      }
+    } catch {
+      setEditError("Tidak dapat terhubung ke server/database.");
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!isKetua || !deletingHouse || isDeleting) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setIsDeleting(true);
+
+    try {
+      const res = await fetch(`/api/warga?id=${encodeURIComponent(deletingHouse.id)}`, {
+        method: "DELETE",
+        headers: {
+          ...(user?.id ? { "x-user-id": user.id } : {}),
+        },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Gagal menghapus data warga.");
+        setDeletingHouse(null);
+        return;
+      }
+      setHouses((prev) => prev.filter((h) => h.id !== deletingHouse.id));
+      setUsers((prev) => prev.filter((u) => u.house_id !== deletingHouse.id));
+      setSuccessMsg(
+        `Data warga Blok ${deletingHouse.block_number} (${deletingHouse.head_of_family}) berhasil dihapus permanen dari database.`
+      );
+      setDeletingHouse(null);
+    } catch {
+      setErrorMsg("Tidak dapat terhubung ke server/database.");
+      setDeletingHouse(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const getGroupLabel = (group?: PatrolDay | null) => {
     if (!group) return "Belum Memilih Grup";
     return PATROL_DAYS.find((d) => d.value === group)?.label || group;
   };
 
+  const combinedBlock = formatBlockNumber(selectedBlock, houseNumber);
   const previewUsername =
-    blockNumber.trim() && headOfFamily.trim()
-      ? generateUsername(headOfFamily, blockNumber)
+    combinedBlock && headOfFamily.trim()
+      ? generateUsername(headOfFamily, combinedBlock)
       : "nama.norumah";
 
   return (
@@ -238,6 +318,216 @@ export default function DataWargaPage() {
           </Button>
         )}
       </div>
+
+      {/* Error Banner */}
+      {errorMsg && (
+        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 rounded-xl p-4 flex items-center justify-between gap-3 text-sm">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <Button size="sm" variant="ghost" onClick={() => setErrorMsg(null)}>Tutup</Button>
+        </div>
+      )}
+
+      {/* Success Banner */}
+      {successMsg && (
+        <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-800 dark:text-green-200 rounded-xl p-4 flex items-center justify-between gap-3 text-sm">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-green-600 shrink-0" />
+            <span>{successMsg}</span>
+          </div>
+          <Button size="sm" variant="ghost" onClick={() => setSuccessMsg(null)}>Tutup</Button>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Hapus Data Warga (Khusus Ketua) */}
+      {deletingHouse && isKetua && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          onClick={() => !isDeleting && setDeletingHouse(null)}
+        >
+          <Card
+            className="w-full max-w-md shadow-2xl border-destructive/40"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2 text-destructive">
+                <Trash2 className="w-4 h-4" />
+                Hapus Data Warga Permanen
+              </CardTitle>
+              <CardDescription>
+                Apakah Anda yakin ingin menghapus data warga <strong>Blok {deletingHouse.block_number} ({deletingHouse.head_of_family})</strong>?
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-xs text-muted-foreground bg-destructive/10 text-destructive rounded-lg p-3">
+                Data rumah, tagihan iuran, dan akun login warga yang terikat pada rumah ini akan dihapus permanen dari database MySQL.
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isDeleting}
+                  onClick={() => setDeletingHouse(null)}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={isDeleting}
+                  onClick={handleConfirmDelete}
+                >
+                  {isDeleting ? "Menghapus..." : "Ya, Hapus Permanen"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Modal Edit Data Warga (Khusus Ketua) */}
+      {editingHouse && isKetua && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          onClick={() => !isSavingEdit && setEditingHouse(null)}
+        >
+          <Card
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl border-primary/40"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader className="flex flex-row items-start justify-between gap-2 pb-4">
+              <div>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Pencil className="w-4 h-4 text-primary" />
+                  Edit Data Warga — Blok {editingHouse.block_number}
+                </CardTitle>
+                <CardDescription className="mt-1">
+                  Khusus Ketua Paguyuban • Perubahan otomatis menyinkronkan jadwal ronda
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={isSavingEdit}
+                onClick={() => setEditingHouse(null)}
+                aria-label="Tutup modal"
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {editError && (
+                <div className="mb-4 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 p-3 text-xs text-red-800 dark:text-red-200 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                  <span>{editError}</span>
+                </div>
+              )}
+              <form onSubmit={handleSaveEdit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">Blok (A - Z)</label>
+                    <select
+                      required
+                      disabled={isSavingEdit}
+                      className="mt-1 flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                      value={editBlockLetter}
+                      onChange={(e) => setEditBlockLetter(e.target.value)}
+                    >
+                      {BLOCK_LETTERS.map((letter) => (
+                        <option key={letter} value={letter}>
+                          Blok {letter}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-xs font-medium text-muted-foreground">No. Rumah (Angka)</label>
+                    <Input
+                      required
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      disabled={isSavingEdit}
+                      placeholder="Contoh: 01"
+                      value={editHouseNumber}
+                      onChange={(e) => setEditHouseNumber(e.target.value.replace(/\D/g, ""))}
+                      className="mt-1"
+                    />
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      Format tersimpan:{" "}
+                      <code className="font-mono font-semibold text-foreground">
+                        {formatBlockNumber(editBlockLetter, editHouseNumber) || `${editBlockLetter}-...`}
+                      </code>
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">Nama Kepala Keluarga</label>
+                  <Input
+                    required
+                    disabled={isSavingEdit}
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">No. WhatsApp</label>
+                  <Input
+                    disabled={isSavingEdit}
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">Status Hunian</label>
+                  <select
+                    disabled={isSavingEdit}
+                    className="mt-1 flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as HouseStatus)}
+                  >
+                    <option value="occupied">Dihuni</option>
+                    <option value="empty">Kosong</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-xs font-medium text-muted-foreground">Grup Ronda Mingguan</label>
+                  <select
+                    disabled={isSavingEdit}
+                    className="mt-1 flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                    value={editGroup}
+                    onChange={(e) => setEditGroup(e.target.value)}
+                  >
+                    <option value="unassigned">-- Belum Memilih Grup Ronda --</option>
+                    {PATROL_DAYS.map((day) => (
+                      <option key={day.value} value={day.value}>
+                        Grup {day.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2 flex justify-end gap-2 pt-2 border-t border-border">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isSavingEdit}
+                    onClick={() => setEditingHouse(null)}
+                  >
+                    Batal
+                  </Button>
+                  <Button type="submit" disabled={isSavingEdit}>
+                    {isSavingEdit ? "Menyimpan..." : "Simpan Perubahan"}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {/* Created Account Credential Banner */}
       {createdAccountInfo && (
@@ -274,9 +564,40 @@ export default function DataWargaPage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Blok / No. Rumah</label>
-                <Input required placeholder="Contoh: D-01" value={blockNumber} onChange={(e) => setBlockNumber(e.target.value)} className="mt-1" />
+              <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">Blok (A - Z)</label>
+                  <select
+                    required
+                    className="mt-1 flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                    value={selectedBlock}
+                    onChange={(e) => setSelectedBlock(e.target.value)}
+                  >
+                    {BLOCK_LETTERS.map((letter) => (
+                      <option key={letter} value={letter}>
+                        Blok {letter}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-xs font-medium text-muted-foreground">No. Rumah (Angka)</label>
+                  <Input
+                    required
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    placeholder="Contoh: 01"
+                    value={houseNumber}
+                    onChange={(e) => setHouseNumber(e.target.value.replace(/\D/g, ""))}
+                    className="mt-1"
+                  />
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Format Blok / No. Rumah:{" "}
+                    <code className="font-mono font-semibold text-foreground">
+                      {combinedBlock || `${selectedBlock}-...`}
+                    </code>
+                  </p>
+                </div>
               </div>
               <div>
                 <label className="text-xs font-medium text-muted-foreground">Nama Kepala Keluarga</label>
@@ -392,7 +713,85 @@ export default function DataWargaPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="space-y-3 md:hidden">
+            {filtered.map((h) => {
+              const account = getHouseAccount(h.id);
+              return (
+                <div key={h.id} className="rounded-xl border border-border p-4 space-y-3 bg-background">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-base flex items-center gap-1.5">
+                        <Home className="w-4 h-4 text-primary" />
+                        {h.block_number} — {h.head_of_family}
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {h.phone_wa || "Belum ada No. WA"}
+                      </p>
+                    </div>
+                    <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium shrink-0", getStatusBadgeColor(h.status))}>
+                      {getStatusLabel(h.status)}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      {account ? (
+                        <span className="font-mono px-2 py-0.5 rounded bg-secondary">{account.username}</span>
+                      ) : isKetua ? (
+                        <Button size="sm" variant="outline" onClick={() => handleQuickCreateAccount(h)}>
+                          <UserPlus className="w-3.5 h-3.5" /> Buat Akun
+                        </Button>
+                      ) : (
+                        <span className="text-muted-foreground">Akun belum dibuat</span>
+                      )}
+                    </div>
+                    {isKetua && (
+                      <div className="flex items-center gap-1.5">
+                        <Button size="sm" variant="outline" onClick={() => handleStartEdit(h)}>
+                          <Pencil className="w-3.5 h-3.5" /> Edit
+                        </Button>
+                        {h.id !== user?.house_id && (
+                          <Button size="sm" variant="destructive" onClick={() => setDeletingHouse(h)}>
+                            <Trash2 className="w-3.5 h-3.5" /> Hapus
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {canManage ? (
+                    <select
+                      className={cn(
+                        "h-9 w-full rounded-md border border-input px-2.5 text-xs font-medium",
+                        !h.patrol_group ? "bg-yellow-50 text-yellow-800 border-yellow-300" : "bg-background"
+                      )}
+                      value={h.patrol_group || "unassigned"}
+                      onChange={(e) => handleGroupChange(h.id, e.target.value)}
+                    >
+                      <option value="unassigned">Belum Memilih Grup Ronda</option>
+                      {PATROL_DAYS.map((day) => (
+                        <option key={day.value} value={day.value}>
+                          {day.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className={cn(
+                      "inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full font-medium",
+                      h.patrol_group ? "bg-blue-100 text-blue-800" : "bg-yellow-100 text-yellow-800"
+                    )}>
+                      <Shield className="w-3 h-3" />
+                      {getGroupLabel(h.patrol_group)}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
@@ -402,6 +801,7 @@ export default function DataWargaPage() {
                   <th className="pb-3 font-medium">No. WhatsApp</th>
                   <th className="pb-3 font-medium">Grup Ronda</th>
                   <th className="pb-3 font-medium">Status</th>
+                  {isKetua && <th className="pb-3 font-medium text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -466,6 +866,18 @@ export default function DataWargaPage() {
                           {getStatusLabel(h.status)}
                         </span>
                       </td>
+                      {isKetua && (
+                        <td className="py-3 text-right space-x-1.5 whitespace-nowrap">
+                          <Button size="sm" variant="outline" onClick={() => handleStartEdit(h)}>
+                            <Pencil className="w-3.5 h-3.5" /> Edit
+                          </Button>
+                          {h.id !== user?.house_id && (
+                            <Button size="sm" variant="destructive" onClick={() => setDeletingHouse(h)}>
+                              <Trash2 className="w-3.5 h-3.5" /> Hapus
+                            </Button>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
