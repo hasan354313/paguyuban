@@ -26,13 +26,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    let actor = await getCurrentUser();
-    if (!actor) {
-      const uid = req.headers.get("x-user-id");
-      if (uid) {
-        actor = await prisma.user.findUnique({ where: { id: uid }, include: { house: true } });
-      }
-    }
+    const actor = await getCurrentUser();
     if (!actor || !["ketua", "sekretaris"].includes(actor.role)) {
       return NextResponse.json({ error: "Tidak memiliki hak akses" }, { status: 403 });
     }
@@ -185,13 +179,7 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
-    let actor = await getCurrentUser();
-    if (!actor) {
-      const uid = req.headers.get("x-user-id");
-      if (uid) {
-        actor = await prisma.user.findUnique({ where: { id: uid }, include: { house: true } });
-      }
-    }
+    const actor = await getCurrentUser();
     if (!actor) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -376,13 +364,7 @@ export async function PATCH(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    let actor = await getCurrentUser();
-    if (!actor) {
-      const uid = req.headers.get("x-user-id");
-      if (uid) {
-        actor = await prisma.user.findUnique({ where: { id: uid }, include: { house: true } });
-      }
-    }
+    const actor = await getCurrentUser();
     if (!actor || actor.role !== "ketua") {
       return NextResponse.json(
         { error: "Hanya Ketua Paguyuban yang berhak menghapus data warga" },

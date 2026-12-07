@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
 import { EXPENSE_APPROVAL_THRESHOLD } from "@/lib/constants";
 import { makeRecordId } from "@/lib/utils";
+import { isSafeImageUrl } from "@/lib/security";
 
 export async function GET() {
   try {
@@ -40,6 +41,10 @@ export async function POST(req: Request) {
 
     if (type === "expense" && !proof_image_url) {
       return NextResponse.json({ error: "Pengeluaran wajib melampirkan nota/struk" }, { status: 400 });
+    }
+
+    if (proof_image_url && !isSafeImageUrl(String(proof_image_url))) {
+      return NextResponse.json({ error: "URL atau format gambar nota tidak valid/tidak aman" }, { status: 400 });
     }
 
     const needsApproval = type === "expense" && numAmount > EXPENSE_APPROVAL_THRESHOLD;

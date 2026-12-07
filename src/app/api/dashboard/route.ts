@@ -19,6 +19,7 @@ export async function GET() {
       attendances,
       users,
       myUnpaidFines,
+      activeLoans,
     ] = await Promise.all([
       prisma.cashTransaction.findMany({ where: { status: "approved" } }),
       prisma.cashTransaction.count({ where: { status: "pending" } }),
@@ -42,6 +43,14 @@ export async function GET() {
             orderBy: { returned_at: "desc" },
           })
         : Promise.resolve([]),
+      prisma.inventoryLoan.findMany({
+        where: { status: { in: ["approved", "borrowed"] } },
+        include: {
+          item: true,
+          borrower: { include: { house: true } },
+        },
+        orderBy: { due_date: "asc" },
+      }),
     ]);
 
     const totalIncome = approvedTxns
@@ -73,6 +82,20 @@ export async function GET() {
 
     const jimpitanMingguIni = jimpitanVerified.reduce((s, j) => s + j.total_amount, 0);
 
+    const todayStr = new Date().toLocaleDateString("en-CA");
+    const sanitizedActiveLoans = activeLoans.map((loan) => ({
+      ...loan,
+      borrower: loan.borrower ? sanitizeUser(loan.borrower) : undefined,
+    }));
+    const allOverdueLoans = sanitizedActiveLoans.filter((loan) => loan.due_date < todayStr);
+    const myOverdueLoans = currentUser
+      ? allOverdueLoans.filter((loan) => loan.borrower_id === currentUser.id)
+      : [];
+    const canMonitorOverdue = Boolean(
+      currentUser && ["ketua", "wakil", "inventaris"].includes(currentUser.role)
+    );
+    const overdueLoans = canMonitorOverdue ? allOverdueLoans : [];
+
     return NextResponse.json({
       user: currentUser ? sanitizeUser(currentUser) : null,
       summary: {
@@ -94,6 +117,8 @@ export async function GET() {
       users,
       myUnpaidBills,
       myUnpaidFines,
+      myOverdueLoans,
+      overdueLoans,
     });
   } catch (error) {
     console.error("Dashboard API error:", error);

@@ -5,7 +5,7 @@ import { type PatrolAttendanceStatus } from "@/lib/types";
 
 export async function GET() {
   try {
-    const [sessions, logs, users, houses] = await Promise.all([
+    const [sessions, logs, users, houses, attendances] = await Promise.all([
       prisma.jimpitanSession.findMany({ orderBy: { patrol_date: "desc" } }),
       prisma.jimpitanLog.findMany({
         include: { house: true },
@@ -13,6 +13,10 @@ export async function GET() {
       }),
       prisma.user.findMany({ include: { house: true } }),
       prisma.house.findMany({ orderBy: { block_number: "asc" } }),
+      prisma.patrolAttendance.findMany({
+        include: { user: { include: { house: true } } },
+        orderBy: { created_at: "desc" },
+      }),
     ]);
 
     return NextResponse.json({
@@ -20,6 +24,10 @@ export async function GET() {
       logs,
       users: users.map(sanitizeUser),
       houses,
+      attendances: attendances.map((a) => ({
+        ...a,
+        user: a.user ? sanitizeUser(a.user) : undefined,
+      })),
     });
   } catch (error) {
     console.error("GET /api/jimpitan error:", error);

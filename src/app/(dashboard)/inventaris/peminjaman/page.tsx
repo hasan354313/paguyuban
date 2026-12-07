@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Plus, CheckCircle, XCircle, RotateCcw, AlertTriangle } from "lucide-react";
+import { Plus, CheckCircle, XCircle, RotateCcw, AlertTriangle, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -102,6 +102,7 @@ export default function PeminjamanInventarisPage() {
 
   const [returningLoan, setReturningLoan] = useState<InventoryLoan | null>(null);
   const [returnFineAmount, setReturnFineAmount] = useState<string>("0");
+  const [returnCondition, setReturnCondition] = useState<string>("Baik");
   const [returnFineNotes, setReturnFineNotes] = useState<string>("");
 
   const handleUpdateStatus = async (
@@ -152,14 +153,17 @@ export default function PeminjamanInventarisPage() {
   const handleReturnWithCheck = (loan: InventoryLoan) => {
     setReturningLoan(loan);
     setReturnFineAmount("0");
+    setReturnCondition("Baik");
     setReturnFineNotes("");
   };
 
   const handleConfirmReturn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!returningLoan) return;
-    const fee = parseInt(returnFineAmount, 10) || 0;
-    await handleUpdateStatus(returningLoan.id, "returned", fee, returnFineNotes);
+    const fee = parseInt(returnFineAmount || "0", 10) || 0;
+    const notes = returnFineNotes.trim();
+    const conditionNote = notes ? `${returnCondition} - ${notes}` : returnCondition;
+    await handleUpdateStatus(returningLoan.id, "returned", fee, conditionNote);
     setReturningLoan(null);
     if (fee > 0) {
       alert(
@@ -181,45 +185,92 @@ export default function PeminjamanInventarisPage() {
         </Button>
       </div>
 
+      {/* Popup Modal Konfirmasi Pengembalian */}
       {returningLoan && (
-        <Card className="border-orange-400 bg-orange-50/30 dark:bg-orange-950/20">
-          <CardHeader>
-            <CardTitle className="text-base">
-              Konfirmasi Pengembalian: {getItem(returningLoan.item_id)?.name} ({getUserName(returningLoan.borrower_id)})
-            </CardTitle>
-            <CardDescription>
-              Jika ada kerusakan atau keterlambatan, isi nominal denda agar otomatis ditagihkan ke warga dan masuk antrean Bendahara
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleConfirmReturn} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          onClick={() => setReturningLoan(null)}
+        >
+          <Card
+            className="w-full max-w-lg shadow-2xl border-primary/40"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader className="flex flex-row items-start justify-between gap-2 pb-4 border-b border-border">
               <div>
-                <label className="text-xs font-medium text-muted-foreground">Nominal Denda (Rp, isi 0 jika aman)</label>
-                <Input
-                  type="number"
-                  min={0}
-                  required
-                  value={returnFineAmount}
-                  onChange={(e) => setReturnFineAmount(e.target.value)}
-                  className="mt-1"
-                />
+                <CardTitle className="text-base">
+                  Konfirmasi Pengembalian: {getItem(returningLoan.item_id)?.name}
+                </CardTitle>
+                <CardDescription className="mt-1">
+                  Peminjam: <strong>{getUserName(returningLoan.borrower_id)}</strong> ({returningLoan.qty} unit) • Isi denda, kondisi barang, dan catatan pengembalian.
+                </CardDescription>
               </div>
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Catatan Kondisi / Keterlambatan</label>
-                <Input
-                  placeholder="Contoh: Kondisi baik / Terlambat 2 hari..."
-                  value={returnFineNotes}
-                  onChange={(e) => setReturnFineNotes(e.target.value)}
-                  className="mt-1"
-                />
-              </div>
-              <div className="md:col-span-2 flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setReturningLoan(null)}>Batal</Button>
-                <Button type="submit" variant="success">Selesaikan Pengembalian</Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setReturningLoan(null)}
+                aria-label="Tutup popup"
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="pt-5">
+              <form onSubmit={handleConfirmReturn} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      1. Denda (Rp, isi 0 jika aman)
+                    </label>
+                    <Input
+                      type="number"
+                      min={0}
+                      required
+                      value={returnFineAmount}
+                      onChange={(e) => setReturnFineAmount(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      2. Kondisi Barang
+                    </label>
+                    <select
+                      required
+                      className="mt-1 flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                      value={returnCondition}
+                      onChange={(e) => setReturnCondition(e.target.value)}
+                    >
+                      <option value="Baik">Baik</option>
+                      <option value="Kurang Baik">Kurang Baik</option>
+                      <option value="Rusak">Rusak</option>
+                      <option value="Hancur">Hancur</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">
+                    3. Catatan (Opsional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Contoh: Barang lengkap / Terlambat 2 hari / Kaki kursi patah..."
+                    value={returnFineNotes}
+                    onChange={(e) => setReturnFineNotes(e.target.value)}
+                    className="mt-1 flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                  <Button type="button" variant="outline" onClick={() => setReturningLoan(null)}>
+                    Batal
+                  </Button>
+                  <Button type="submit" variant="success">
+                    Selesaikan Pengembalian
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {showRequestForm && (
@@ -295,7 +346,96 @@ export default function PeminjamanInventarisPage() {
           <CardTitle className="text-base">Daftar Peminjaman Aset</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="space-y-3 md:hidden">
+            {loans.map((loan) => {
+              const item = getItem(loan.item_id);
+              const rawCond = loan.damage_fee_notes || (loan.damage_fee > 0 ? "Rusak" : "Baik");
+              const [condPart, ...restNotes] = rawCond.split(" - ");
+              const extraNote = restNotes.join(" - ");
+              const lowerCond = condPart.toLowerCase();
+              const condBadgeStyle =
+                lowerCond.includes("hancur") || lowerCond.includes("rusak")
+                  ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
+                  : lowerCond.includes("kurang") || loan.damage_fee > 0
+                  ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                  : "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200";
+
+              return (
+                <div key={loan.id} className="rounded-xl border border-border p-3.5 space-y-2.5 bg-background">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm truncate">
+                        {item?.name || loan.item_id} ({loan.qty} unit)
+                      </p>
+                      <p className="text-xs text-muted-foreground">{getUserName(loan.borrower_id)}</p>
+                    </div>
+                    <span className={cn("text-[11px] px-2.5 py-0.5 rounded-full font-medium shrink-0", getStatusBadgeColor(loan.status))}>
+                      {getStatusLabel(loan.status)}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-border/60">
+                    <div>
+                      <p className="text-muted-foreground">Tgl Pinjam - Kembali</p>
+                      <p className="font-medium">{formatDate(loan.loan_date)} - {formatDate(loan.due_date)}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Tgl Dikembalikan</p>
+                      <p className="font-medium">
+                        {loan.returned_at
+                          ? formatDate(loan.returned_at)
+                          : loan.status === "returned"
+                          ? "Sudah kembali"
+                          : "-"}
+                      </p>
+                    </div>
+                  </div>
+
+                  {(loan.status === "returned" || loan.damage_fee > 0) && (
+                    <div className="flex items-center justify-between gap-2 text-xs pt-1 border-t border-border/60">
+                      <div className="min-w-0">
+                        {loan.status === "returned" && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={cn("inline-block px-2 py-0.5 rounded-full font-medium", condBadgeStyle)}>
+                              {condPart}
+                            </span>
+                            {extraNote && <span className="text-muted-foreground truncate">{extraNote}</span>}
+                          </div>
+                        )}
+                      </div>
+                      {loan.damage_fee > 0 && (
+                        <span className="text-red-600 font-bold shrink-0">Denda: {formatCurrency(loan.damage_fee)}</span>
+                      )}
+                    </div>
+                  )}
+
+                  {canApprove && (loan.status === "requested" || loan.status === "approved" || loan.status === "borrowed") && (
+                    <div className="flex gap-2 pt-1">
+                      {loan.status === "requested" && (
+                        <>
+                          <Button size="sm" variant="success" className="flex-1" onClick={() => handleUpdateStatus(loan.id, "borrowed")}>
+                            <CheckCircle className="w-3.5 h-3.5" /> Setujui
+                          </Button>
+                          <Button size="sm" variant="destructive" className="flex-1" onClick={() => handleUpdateStatus(loan.id, "rejected")}>
+                            <XCircle className="w-3.5 h-3.5" /> Tolak
+                          </Button>
+                        </>
+                      )}
+                      {(loan.status === "approved" || loan.status === "borrowed") && (
+                        <Button size="sm" variant="outline" className="w-full" onClick={() => handleReturnWithCheck(loan)}>
+                          <RotateCcw className="w-3.5 h-3.5" /> Selesai / Kembali
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Tablet & Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
@@ -303,6 +443,8 @@ export default function PeminjamanInventarisPage() {
                   <th className="pb-3 font-medium">Peminjam</th>
                   <th className="pb-3 font-medium">Qty</th>
                   <th className="pb-3 font-medium">Tgl Pinjam - Kembali</th>
+                  <th className="pb-3 font-medium">Tgl Dikembalikan</th>
+                  <th className="pb-3 font-medium">Kondisi Barang</th>
                   <th className="pb-3 font-medium">Status</th>
                   <th className="pb-3 font-medium">Denda</th>
                   {canApprove && <th className="pb-3 font-medium text-right">Aksi</th>}
@@ -318,6 +460,43 @@ export default function PeminjamanInventarisPage() {
                       <td className="py-3">{loan.qty}</td>
                       <td className="py-3 whitespace-nowrap">
                         {formatDate(loan.loan_date)} - {formatDate(loan.due_date)}
+                      </td>
+                      <td className="py-3 whitespace-nowrap text-muted-foreground">
+                        {loan.returned_at
+                          ? formatDate(loan.returned_at)
+                          : loan.status === "returned"
+                          ? "Sudah kembali"
+                          : "-"}
+                      </td>
+                      <td className="py-3 max-w-[220px]">
+                        {loan.status === "returned" ? (
+                          (() => {
+                            const raw = loan.damage_fee_notes || (loan.damage_fee > 0 ? "Rusak" : "Baik");
+                            const [condPart, ...restNotes] = raw.split(" - ");
+                            const extraNote = restNotes.join(" - ");
+                            const lower = condPart.toLowerCase();
+                            const badgeStyle =
+                              lower.includes("hancur") || lower.includes("rusak")
+                                ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
+                                : lower.includes("kurang") || loan.damage_fee > 0
+                                ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                                : "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200";
+                            return (
+                              <div className="space-y-0.5">
+                                <span className={cn("inline-block text-xs px-2 py-0.5 rounded-full font-medium", badgeStyle)}>
+                                  {condPart}
+                                </span>
+                                {extraNote && (
+                                  <p className="text-[11px] text-muted-foreground truncate" title={extraNote}>
+                                    {extraNote}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
                       </td>
                       <td className="py-3">
                         <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium", getStatusBadgeColor(loan.status))}>

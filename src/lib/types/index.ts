@@ -183,6 +183,40 @@ export interface Announcement {
   creator?: User;
 }
 
+export type MeetingAttendanceStatus = "hadir" | "izin" | "alfa";
+
+export interface MeetingAttendance {
+  id: string;
+  meeting_id: string;
+  house_id: string | null;
+  participant_name: string;
+  block_number: string;
+  status: MeetingAttendanceStatus | string;
+  notes?: string | null;
+}
+
+export interface MeetingNote {
+  id: string;
+  meeting_number: number;
+  meeting_date: string;
+  host_house_id: string | null;
+  host_name: string;
+  summary: string;
+  created_by: string;
+  approved_by_ketua: string | null;
+  approved_ketua_at: string | null;
+  approved_by_wakil: string | null;
+  approved_wakil_at: string | null;
+  status: string;
+  created_at: string;
+  updated_at?: string;
+  host_house?: House | null;
+  creator?: User | null;
+  ketua_approver?: User | null;
+  wakil_approver?: User | null;
+  attendances?: MeetingAttendance[];
+}
+
 // --- Dashboard Summary ---
 export interface DashboardSummary {
   total_saldo: number;

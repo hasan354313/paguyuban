@@ -94,9 +94,11 @@ model House {
   patrol_group   PatrolDay?
   created_at     DateTime    @default(now())
 
-  users         User[]
-  dues_bills    DuesBill[]
-  jimpitan_logs JimpitanLog[]
+  users              User[]
+  dues_bills         DuesBill[]
+  jimpitan_logs      JimpitanLog[]
+  hosted_meetings    MeetingNote[]       @relation("MeetingHost")
+  meeting_attendances MeetingAttendance[]
 
   @@map("houses")
 }
@@ -132,6 +134,9 @@ model User {
   handled_loans        InventoryLoan[]    @relation("LoanHandler")
   created_ann          Announcement[]     @relation("AnnCreator")
   approved_ann         Announcement[]     @relation("AnnApprover")
+  created_meetings     MeetingNote[]      @relation("MeetingCreator")
+  ketua_meetings       MeetingNote[]      @relation("MeetingKetuaApprover")
+  wakil_meetings       MeetingNote[]      @relation("MeetingWakilApprover")
 
   @@index([house_id])
   @@map("users")
@@ -357,4 +362,46 @@ model Announcement {
   approver User? @relation("AnnApprover", fields: [approved_by], references: [id])
 
   @@map("announcements")
+}
+
+model MeetingNote {
+  id                String    @id @default(cuid())
+  meeting_number    Int
+  meeting_date      String    @db.Char(10)
+  host_house_id     String?
+  host_name         String    @db.VarChar(120)
+  summary           String    @db.Text
+  created_by        String
+  approved_by_ketua String?
+  approved_ketua_at DateTime?
+  approved_by_wakil String?
+  approved_wakil_at DateTime?
+  status            String    @default("pending") @db.VarChar(30)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  host_house     House?              @relation("MeetingHost", fields: [host_house_id], references: [id], onDelete: SetNull)
+  creator        User                @relation("MeetingCreator", fields: [created_by], references: [id])
+  ketua_approver User?               @relation("MeetingKetuaApprover", fields: [approved_by_ketua], references: [id])
+  wakil_approver User?               @relation("MeetingWakilApprover", fields: [approved_by_wakil], references: [id])
+  attendances    MeetingAttendance[]
+
+  @@index([meeting_number])
+  @@map("meeting_notes")
+}
+
+model MeetingAttendance {
+  id               String  @id @default(cuid())
+  meeting_id       String
+  house_id         String?
+  participant_name String  @db.VarChar(100)
+  block_number     String  @db.VarChar(20)
+  status           String  @db.VarChar(20)
+  notes            String? @db.VarChar(200)
+
+  meeting MeetingNote @relation(fields: [meeting_id], references: [id], onDelete: Cascade)
+  house   House?      @relation(fields: [house_id], references: [id], onDelete: SetNull)
+
+  @@index([meeting_id])
+  @@map("meeting_attendances")
 }

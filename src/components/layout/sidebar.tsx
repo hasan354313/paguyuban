@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Wallet, QrCode, Package, Users, Megaphone, Shield,
   UserCircle, ChevronDown, ChevronRight, Menu, X, BarChart3, Receipt,
   BookOpen, CheckCircle, List, ScanLine, Calendar, Printer, Archive,
-  ArrowLeftRight, UserCog, ArrowRightLeft, FileSearch, Home, ClipboardCheck, AlertTriangle,
+  ArrowLeftRight, UserCog, ArrowRightLeft, FileSearch, Home, ClipboardCheck, AlertTriangle, FileText,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getRoleName, getRoleBadgeColor, getInitials } from "@/lib/utils";
@@ -21,7 +21,7 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   LayoutDashboard, Wallet, QrCode, Package, Users, Megaphone, Shield,
   UserCircle, BarChart3, Receipt, BookOpen, CheckCircle, List, ScanLine,
   Calendar, Printer, Archive, ArrowLeftRight, UserCog, ArrowRightLeft,
-  FileSearch, Home, ClipboardCheck, AlertTriangle,
+  FileSearch, Home, ClipboardCheck, AlertTriangle, FileText,
 };
 
 interface SidebarProps {
@@ -44,26 +44,52 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     (item) => user && item.roles.includes(user.role)
   );
 
+  // Auto-expand menu induk yang sedang aktif saat berpindah halaman
+  useEffect(() => {
+    const activeParent = NAV_ITEMS.find(
+      (item) =>
+        item.children &&
+        (pathname === item.href || pathname.startsWith(item.href + "/"))
+    );
+    if (activeParent) {
+      setExpandedItems((prev) =>
+        prev.includes(activeParent.href) ? prev : [...prev, activeParent.href]
+      );
+    }
+  }, [pathname]);
+
+  // Tutup drawer dengan tombol Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   return (
     <>
-      {/* Overlay for mobile */}
-      {isOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
-          onClick={onClose}
-        />
-      )}
+      {/* Overlay for mobile & tablet */}
+      <div
+        aria-hidden={!isOpen}
+        className={cn(
+          "fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] lg:hidden transition-opacity duration-300",
+          isOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+        )}
+        onClick={onClose}
+      />
 
       {/* Sidebar */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 w-72 bg-sidebar border-r border-border transform transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static lg:z-auto flex flex-col print:hidden",
+          "fixed inset-y-0 left-0 z-50 w-[82vw] max-w-[18rem] lg:w-72 bg-sidebar border-r border-border will-change-transform transform transition-transform duration-300 ease-out lg:translate-x-0 lg:static lg:z-auto flex flex-col print:hidden",
           isOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
         {/* Logo / Header */}
         <div className="flex items-center justify-between px-5 h-16 border-b border-border shrink-0">
-          <Link href="/dashboard" className="flex items-center gap-3 min-w-0">
+          <Link href="/dashboard" onClick={onClose} className="flex items-center gap-3 min-w-0">
             <BrandLogo size="sm" />
             <div className="min-w-0">
               <h1 className="text-xs font-bold text-foreground leading-tight truncate">

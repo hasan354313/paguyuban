@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { SESSION_COOKIE_NAME, sanitizeUser } from "@/lib/server-auth";
+import { signSessionToken } from "@/lib/security";
 
 export async function POST(req: Request) {
   try {
@@ -20,18 +21,19 @@ export async function POST(req: Request) {
     });
 
     if (!user) {
-      return NextResponse.json({ error: "Akun tidak ditemukan" }, { status: 401 });
+      return NextResponse.json({ error: "Username/email atau password salah" }, { status: 401 });
     }
 
     const valid = await bcrypt.compare(String(password), user.password_hash);
     if (!valid) {
-      return NextResponse.json({ error: "Password salah" }, { status: 401 });
+      return NextResponse.json({ error: "Username/email atau password salah" }, { status: 401 });
     }
 
     const res = NextResponse.json({ user: sanitizeUser(user) });
-    res.cookies.set(SESSION_COOKIE_NAME, user.id, {
+    res.cookies.set(SESSION_COOKIE_NAME, signSessionToken(user.id), {
       httpOnly: true,
       sameSite: "lax",
+      secure: req.headers.get("x-forwarded-proto") === "https",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
     });

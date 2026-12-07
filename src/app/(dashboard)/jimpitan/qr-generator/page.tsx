@@ -2,19 +2,23 @@
 
 import React, { useState, useEffect } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Printer, Search } from "lucide-react";
+import { Printer, Search, ShieldAlert } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useAuth } from "@/contexts/auth-context";
 import { mockHouses } from "@/lib/mock-data";
 import { type House } from "@/lib/types";
 import { BrandLogo, DocumentHeader } from "@/components/brand-logo";
 
 export default function QRGeneratorPage() {
+  const { user } = useAuth();
+  const isPengurus = Boolean(user && user.role !== "warga");
   const [houses, setHouses] = useState<House[]>(mockHouses);
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
+    if (!isPengurus) return;
     fetch("/api/warga")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -23,7 +27,21 @@ export default function QRGeneratorPage() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [isPengurus]);
+
+  if (!isPengurus) {
+    return (
+      <Card className="max-w-lg mx-auto mt-10">
+        <CardContent className="p-8 text-center space-y-3">
+          <ShieldAlert className="w-10 h-10 text-destructive mx-auto" />
+          <h2 className="text-lg font-bold text-foreground">Akses Terbatas</h2>
+          <p className="text-sm text-muted-foreground">
+            Halaman <strong>QR Rumah</strong> hanya dapat diakses oleh Pengurus Paguyuban.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
 
   const filteredHouses = houses.filter((h) => {
     if (!searchQuery) return true;

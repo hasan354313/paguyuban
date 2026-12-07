@@ -149,7 +149,12 @@ export const NAV_ITEMS = [
       { title: "Scan QR", href: "/jimpitan/scan", icon: "ScanLine" },
       { title: "Jadwal Ronda", href: "/jimpitan/jadwal", icon: "Calendar" },
       { title: "Absensi Ronda", href: "/jimpitan/absensi", icon: "ClipboardCheck" },
-      { title: "QR Rumah", href: "/jimpitan/qr-generator", icon: "Printer" },
+      {
+        title: "QR Rumah",
+        href: "/jimpitan/qr-generator",
+        icon: "Printer",
+        roles: ["ketua", "wakil", "sekretaris", "bendahara", "inventaris"] as UserRole[],
+      },
     ],
   },
   {
@@ -179,6 +184,12 @@ export const NAV_ITEMS = [
     href: "/pengumuman",
     icon: "Megaphone",
     roles: ["ketua", "wakil", "sekretaris", "bendahara", "inventaris", "warga"] as UserRole[],
+  },
+  {
+    title: "Notulensi Pertemuan",
+    href: "/notulensi",
+    icon: "FileText",
+    roles: ["ketua", "wakil", "sekretaris"] as UserRole[],
   },
   {
     title: "Manajemen Pengurus",

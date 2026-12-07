@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Megaphone, Plus, CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
 import { mockAnnouncements, mockUsers } from "@/lib/mock-data";
-import { type Announcement } from "@/lib/types";
+import { type Announcement, type User } from "@/lib/types";
 import { formatDateTime, generateId } from "@/lib/utils";
 
 export default function PengumumanPage() {
@@ -16,17 +16,60 @@ export default function PengumumanPage() {
   const canApprove = hasPermission("warga", "approve_surat");
 
   const [announcements, setAnnouncements] = useState<Announcement[]>(mockAnnouncements);
+  const [usersList, setUsersList] = useState<User[]>(mockUsers);
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
 
+  useEffect(() => {
+    fetch("/api/pengumuman")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.announcements)) setAnnouncements(data.announcements);
+        if (Array.isArray(data?.users)) setUsersList(data.users);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Saat halaman Pengumuman dibuka, tandai pengumuman yang sudah terbit sebagai terbaca
+  useEffect(() => {
+    const publishedIds = announcements.filter((a) => Boolean(a.approved_by)).map((a) => a.id);
+    if (publishedIds.length === 0) return;
+    try {
+      const storageKey = `paguyuban_read_announcements_${user?.id || "guest"}`;
+      const raw = localStorage.getItem(storageKey);
+      const existing: string[] = raw ? JSON.parse(raw) : [];
+      const merged = Array.from(new Set([...(Array.isArray(existing) ? existing : []), ...publishedIds]));
+      localStorage.setItem(storageKey, JSON.stringify(merged));
+      window.dispatchEvent(new Event("paguyuban:announcements-read"));
+    } catch {}
+  }, [announcements, user?.id]);
+
   const getUserName = (id: string | null) => {
     if (!id) return "-";
-    return mockUsers.find((u) => u.id === id)?.full_name || id;
+    return usersList.find((u) => u.id === id)?.full_name || id;
   };
 
-  const handlePublish = (e: React.FormEvent) => {
+  const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    try {
+      const res = await fetch("/api/pengumuman", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, content }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.announcement) {
+          setAnnouncements((prev) => [data.announcement, ...prev]);
+          setShowForm(false);
+          setTitle("");
+          setContent("");
+          return;
+        }
+      }
+    } catch {}
+
     const newAnn: Announcement = {
       id: `ann-${generateId()}`,
       title,
@@ -41,7 +84,22 @@ export default function PengumumanPage() {
     setContent("");
   };
 
-  const handleApprove = (id: string) => {
+  const handleApprove = async (id: string) => {
+    try {
+      const res = await fetch("/api/pengumuman", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.announcement) {
+          setAnnouncements((prev) => prev.map((a) => (a.id === id ? data.announcement : a)));
+          return;
+        }
+      }
+    } catch {}
+
     setAnnouncements((prev) =>
       prev.map((a) => (a.id === id ? { ...a, approved_by: user?.id || "usr-1" } : a))
     );

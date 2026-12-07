@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import {
   Wallet, TrendingUp, TrendingDown, QrCode, Package, Users,
-  Receipt, AlertTriangle, ArrowUpRight, ArrowDownRight, CheckCircle2, XCircle,
+  Receipt, AlertTriangle, ArrowUpRight, ArrowDownRight, CheckCircle2, XCircle, Clock,
 } from "lucide-react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
@@ -34,9 +34,15 @@ export default function DashboardPage() {
   );
   const [apiUnpaidBills, setApiUnpaidBills] = useState<typeof mockDuesBills | null>(null);
   const [apiUnpaidFines, setApiUnpaidFines] = useState<InventoryLoan[] | null>(null);
+  const [apiMyOverdueLoans, setApiMyOverdueLoans] = useState<InventoryLoan[] | null>(null);
+  const [apiOverdueLoans, setApiOverdueLoans] = useState<InventoryLoan[] | null>(null);
+  const [todayStr, setTodayStr] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/dashboard")
+    setTodayStr(new Date().toLocaleDateString("en-CA"));
+    fetch("/api/dashboard", {
+      headers: user?.id ? { "x-user-id": user.id } : undefined,
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!data?.summary) return;
@@ -51,6 +57,8 @@ export default function DashboardPage() {
         }
         if (data.myUnpaidBills) setApiUnpaidBills(data.myUnpaidBills);
         if (data.myUnpaidFines) setApiUnpaidFines(data.myUnpaidFines);
+        if (Array.isArray(data.myOverdueLoans)) setApiMyOverdueLoans(data.myOverdueLoans);
+        if (Array.isArray(data.overdueLoans)) setApiOverdueLoans(data.overdueLoans);
       })
       .catch(() => {});
   }, [user?.id, user?.role]);
@@ -74,6 +82,27 @@ export default function DashboardPage() {
       )
     : [];
   const myTotalFines = myUnpaidFines.reduce((sum, f) => sum + f.damage_fee, 0);
+
+  const canMonitorOverdue = Boolean(
+    user && ["ketua", "wakil", "inventaris"].includes(user.role)
+  );
+  const fallbackOverdueLoans = todayStr
+    ? mockInventoryLoans.filter(
+        (l) => (l.status === "approved" || l.status === "borrowed") && l.due_date < todayStr
+      )
+    : [];
+  const myOverdueLoans = user
+    ? apiMyOverdueLoans ?? fallbackOverdueLoans.filter((l) => l.borrower_id === user.id)
+    : [];
+  const overdueLoans = canMonitorOverdue
+    ? apiOverdueLoans ?? fallbackOverdueLoans
+    : [];
+
+  const getOverdueDays = (dueDate: string) => {
+    if (!todayStr) return 1;
+    const diff = new Date(todayStr).getTime() - new Date(dueDate).getTime();
+    return Math.max(1, Math.floor(diff / 86_400_000));
+  };
 
   return (
     <div className="space-y-6">
@@ -190,6 +219,143 @@ export default function DashboardPage() {
                       </p>
                     </div>
                     <span className="text-sm font-bold text-orange-600">{formatCurrency(fine.damage_fee)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Alert Masa Pinjam Inventaris Habis (Untuk Peminjam: Warga maupun Pengurus) */}
+      {myOverdueLoans.length > 0 && (
+        <Card className="border-2 border-red-400 dark:border-red-800 bg-red-50/50 dark:bg-red-950/25">
+          <CardHeader className="pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-900/40 flex items-center justify-center shrink-0">
+                  <Clock className="w-5 h-5 text-red-600" />
+                </div>
+                <div>
+                  <CardTitle className="text-base text-red-900 dark:text-red-100">
+                    Peringatan: Masa Pinjam Inventaris Sudah Habis ({myOverdueLoans.length})
+                  </CardTitle>
+                  <CardDescription className="text-red-800/80 dark:text-red-200/80">
+                    Batas waktu peminjaman barang Anda telah berakhir. Harap segera kembalikan ke Seksi Inventaris.
+                  </CardDescription>
+                </div>
+              </div>
+              <Link href="/inventaris/peminjaman">
+                <Button size="sm" variant="destructive">
+                  Lihat Peminjaman →
+                </Button>
+              </Link>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {myOverdueLoans.map((loan) => {
+                const itemName =
+                  loan.item?.name ||
+                  mockInventoryItems.find((i) => i.id === loan.item_id)?.name ||
+                  loan.item_id;
+                const overdueDays = getOverdueDays(loan.due_date);
+                return (
+                  <div
+                    key={loan.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-red-200 dark:border-red-800 bg-background p-3"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold">
+                        {itemName} ({loan.qty} unit)
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Masa pinjam: {formatDate(loan.loan_date)} - {formatDate(loan.due_date)} • Status:{" "}
+                        <span className="font-medium text-foreground">{getStatusLabel(loan.status)}</span>
+                      </p>
+                    </div>
+                    <Badge variant="destructive" className="w-fit shrink-0">
+                      Terlambat {overdueDays} hari
+                    </Badge>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Alert Monitoring Keterlambatan Inventaris (Khusus Seksi Inventaris, Ketua, Wakil Ketua) */}
+      {canMonitorOverdue && overdueLoans.length > 0 && (
+        <Card className="border-2 border-amber-400 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-950/20">
+          <CardHeader className="pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/40 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5 text-amber-600" />
+                </div>
+                <div>
+                  <CardTitle className="text-base text-amber-950 dark:text-amber-100">
+                    Pemberitahuan Inventaris Melewati Batas Pinjam ({overdueLoans.length})
+                  </CardTitle>
+                  <CardDescription>
+                    Diketahui oleh Ketua, Wakil Ketua &amp; Bagian Inventaris • Segera tindak lanjuti pengembalian barang
+                  </CardDescription>
+                </div>
+              </div>
+              <Link href="/inventaris/peminjaman">
+                <Button size="sm" variant="warning">
+                  Kelola Peminjaman →
+                </Button>
+              </Link>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {overdueLoans.map((loan) => {
+                const itemName =
+                  loan.item?.name ||
+                  mockInventoryItems.find((i) => i.id === loan.item_id)?.name ||
+                  loan.item_id;
+                const borrower =
+                  loan.borrower || mockUsers.find((u) => u.id === loan.borrower_id);
+                const borrowerHouse =
+                  borrower?.house || mockHouses.find((h) => h.id === borrower?.house_id);
+                const overdueDays = getOverdueDays(loan.due_date);
+                const waMsg = encodeURIComponent(
+                  `Halo ${borrower?.full_name || "Warga"}, masa pinjam inventaris "${itemName}" (${loan.qty} unit) telah berakhir pada ${formatDate(loan.due_date)} (terlambat ${overdueDays} hari). Mohon segera dikembalikan ke Seksi Inventaris Paguyuban Perumahan Bukit Tentrem.`
+                );
+                return (
+                  <div
+                    key={loan.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-amber-200 dark:border-amber-800 bg-background p-3"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold">
+                        {itemName} ({loan.qty} unit) —{" "}
+                        <span className="text-primary">
+                          {borrower?.full_name || loan.borrower_id}
+                          {borrowerHouse?.block_number ? ` (Blok ${borrowerHouse.block_number})` : ""}
+                        </span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Batas kembali: {formatDate(loan.due_date)} • Status: {getStatusLabel(loan.status)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge variant="destructive">Terlambat {overdueDays} hari</Badge>
+                      {borrower?.phone_wa && (
+                        <a
+                          href={`https://wa.me/${borrower.phone_wa.replace(/^0/, "62")}?text=${waMsg}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <Button size="sm" variant="outline">
+                            Ingatkan WA
+                          </Button>
+                        </a>
+                      )}
+                    </div>
                   </div>
                 );
               })}

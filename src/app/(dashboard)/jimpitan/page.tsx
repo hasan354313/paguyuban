@@ -2,14 +2,17 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { QrCode, ScanLine, Calendar, Printer, CheckCircle, Clock, Lock } from "lucide-react";
+import { QrCode, ScanLine, Calendar, Printer, CheckCircle, Clock, Lock, X, FileText, Users } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { DocumentHeader } from "@/components/brand-logo";
 import { useAuth } from "@/contexts/auth-context";
 import { mockJimpitanSessions, mockUsers, mockJimpitanLogs, mockHouses, mockPatrolSchedules } from "@/lib/mock-data";
 import { checkPatrolScanAccess } from "@/lib/patrol-access";
-import { type JimpitanSession, type House, type PatrolSchedule, type JimpitanLog, type User } from "@/lib/types";
+import { type JimpitanSession, type House, type PatrolSchedule, type JimpitanLog, type User, type PatrolAttendance } from "@/lib/types";
 import { formatCurrency, formatDate, cn, getStatusBadgeColor, getStatusLabel } from "@/lib/utils";
+
+type AttendanceWithUser = PatrolAttendance & { user?: User };
 
 export default function JimpitanRekapPage() {
   const { user, hasPermission } = useAuth();
@@ -21,7 +24,9 @@ export default function JimpitanRekapPage() {
   const [usersList, setUsersList] = useState<User[]>(mockUsers);
   const [housesList, setHousesList] = useState<House[]>(mockHouses);
   const [schedulesList, setSchedulesList] = useState<PatrolSchedule[]>(mockPatrolSchedules);
+  const [attendancesList, setAttendancesList] = useState<AttendanceWithUser[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<string>("js-1");
+  const [detailSessionId, setDetailSessionId] = useState<string | null>(null);
   const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
@@ -37,6 +42,7 @@ export default function JimpitanRekapPage() {
         if (Array.isArray(data?.logs)) setLogsList(data.logs);
         if (Array.isArray(data?.users)) setUsersList(data.users);
         if (Array.isArray(data?.houses)) setHousesList(data.houses);
+        if (Array.isArray(data?.attendances)) setAttendancesList(data.attendances);
       })
       .catch(() => {});
     fetch("/api/jimpitan/jadwal")
@@ -92,6 +98,28 @@ export default function JimpitanRekapPage() {
     .reduce((sum, s) => sum + s.total_amount, 0);
 
   const waitingCount = sessions.filter((s) => s.status === "waiting_handover").length;
+
+  const selectedSession = sessions.find((s) => s.id === selectedSessionId) || null;
+  const selectedLogs = logsList.filter((log) => log.session_id === selectedSessionId);
+
+  const detailSession = detailSessionId ? sessions.find((s) => s.id === detailSessionId) || null : null;
+  const detailLogs = detailSession ? logsList.filter((log) => log.session_id === detailSession.id) : [];
+  const detailFilledLogs = detailLogs.filter((log) => !log.is_empty);
+  const detailEmptyLogs = detailLogs.filter((log) => log.is_empty);
+  const detailAttendances = detailSession
+    ? attendancesList.filter((att) => att.patrol_date === detailSession.patrol_date)
+    : [];
+
+  const getLogHouse = (log: JimpitanLog) => {
+    return log.house || housesList.find((h) => h.id === log.house_id);
+  };
+
+  const formatScanTime = (iso?: string) => {
+    if (!iso) return "-";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "-";
+    return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  };
 
   return (
     <div className="space-y-6">
@@ -177,7 +205,52 @@ export default function JimpitanRekapPage() {
           <CardDescription>Bendahara mencocokkan uang fisik lalu klik Verifikasi Terima</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="space-y-3 md:hidden">
+            {sessions.map((s) => (
+              <div key={s.id} className="rounded-xl border border-border p-3.5 space-y-2.5 bg-background">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-sm">{formatDate(s.patrol_date)}</p>
+                    <p className="text-xs text-muted-foreground">Penutup: {getUserName(s.closed_by)}</p>
+                  </div>
+                  <span className={cn("text-[11px] px-2.5 py-0.5 rounded-full font-medium shrink-0", getStatusBadgeColor(s.status))}>
+                    {getStatusLabel(s.status)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs pt-1 border-t border-border/60">
+                  <div>
+                    <span className="text-muted-foreground">Total: </span>
+                    <span className="font-bold text-green-600 text-sm">{formatCurrency(s.total_amount)}</span>
+                  </div>
+                  <span className="text-muted-foreground truncate max-w-[150px]">
+                    Verif: {getUserName(s.verified_by)}
+                  </span>
+                </div>
+                <div className="flex gap-2 pt-1">
+                  {s.status === "waiting_handover" && canVerify && (
+                    <Button size="sm" variant="success" className="flex-1" onClick={() => handleVerifyHandover(s.id)}>
+                      Verifikasi Terima
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant={selectedSessionId === s.id ? "secondary" : "outline"}
+                    className="flex-1"
+                    onClick={() => {
+                      setSelectedSessionId(s.id);
+                      setDetailSessionId(s.id);
+                    }}
+                  >
+                    Detail Laporan
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Tablet & Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
@@ -207,7 +280,14 @@ export default function JimpitanRekapPage() {
                           Verifikasi Terima
                         </Button>
                       )}
-                      <Button size="sm" variant="ghost" onClick={() => setSelectedSessionId(s.id)}>
+                      <Button
+                        size="sm"
+                        variant={selectedSessionId === s.id ? "secondary" : "ghost"}
+                        onClick={() => {
+                          setSelectedSessionId(s.id);
+                          setDetailSessionId(s.id);
+                        }}
+                      >
                         Detail
                       </Button>
                     </td>
@@ -220,27 +300,229 @@ export default function JimpitanRekapPage() {
       </Card>
 
       {/* Detail Logs for Selected Session */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Log Scan Rumah (Sesi: {selectedSessionId})</CardTitle>
-          <CardDescription>Detail nominal per rumah yang dipindai petugas ronda</CardDescription>
+      <Card className="print:hidden">
+        <CardHeader className="flex flex-row items-center justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">
+              Log Scan Rumah — {selectedSession ? formatDate(selectedSession.patrol_date) : selectedSessionId}
+            </CardTitle>
+            <CardDescription>Detail nominal per rumah yang dipindai petugas ronda</CardDescription>
+          </div>
+          {selectedSession && (
+            <Button size="sm" variant="outline" onClick={() => setDetailSessionId(selectedSession.id)}>
+              <FileText className="w-4 h-4" />
+              Buka Laporan Lengkap
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
-            {logsList
-              .filter((log) => log.session_id === selectedSessionId)
-              .map((log) => (
-              <div key={log.id} className="border border-border rounded-lg p-3 text-center">
-                <p className="text-sm font-bold">{log.house?.block_number}</p>
-                <p className="text-xs text-muted-foreground truncate">{log.house?.head_of_family}</p>
-                <p className={cn("text-sm font-semibold mt-1", log.is_empty ? "text-muted-foreground" : "text-green-600")}>
-                  {log.is_empty ? "Kosong" : formatCurrency(log.amount)}
-                </p>
-              </div>
-            ))}
-          </div>
+          {selectedLogs.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+              Belum ada laporan scan rumah yang masuk pada sesi ini.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+              {selectedLogs.map((log) => {
+                const house = getLogHouse(log);
+                return (
+                  <div key={log.id} className="border border-border rounded-lg p-3 text-center">
+                    <p className="text-sm font-bold">{house?.block_number || "-"}</p>
+                    <p className="text-xs text-muted-foreground truncate">{house?.head_of_family || "-"}</p>
+                    <p className={cn("text-sm font-semibold mt-1", log.is_empty ? "text-muted-foreground" : "text-green-600")}>
+                      {log.is_empty ? "Kosong" : formatCurrency(log.amount)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </CardContent>
       </Card>
+
+      {/* Modal Detail Laporan Sesi Jimpitan */}
+      {detailSession && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 print:static print:bg-transparent print:p-0"
+          onClick={() => setDetailSessionId(null)}
+        >
+          <Card
+            className="w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl border-primary/40 print:max-h-none print:shadow-none print:border-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader className="flex flex-row items-start justify-between gap-3 border-b border-border pb-4 print:hidden">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <CardTitle className="text-lg">
+                    Laporan Sesi Jimpitan — {formatDate(detailSession.patrol_date)}
+                  </CardTitle>
+                  <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium", getStatusBadgeColor(detailSession.status))}>
+                    {getStatusLabel(detailSession.status)}
+                  </span>
+                </div>
+                <CardDescription className="mt-1">
+                  Ringkasan setoran jimpitan, log scan rumah yang masuk, dan absensi petugas ronda
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setDetailSessionId(null)}
+                aria-label="Tutup modal detail"
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </CardHeader>
+
+            <CardContent className="space-y-5 pt-5">
+              {/* Kop Resmi saat Dicetak */}
+              <div className="hidden print:block">
+                <DocumentHeader
+                  documentTitle="Laporan Sesi Jimpitan Ronda"
+                  documentSubtitle={formatDate(detailSession.patrol_date)}
+                />
+              </div>
+
+              {/* Ringkasan Sesi */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="rounded-lg border border-border p-3 bg-muted/30">
+                  <p className="text-[11px] text-muted-foreground uppercase font-medium">Total Uang Masuk</p>
+                  <p className="text-lg font-bold text-green-600 mt-0.5">{formatCurrency(detailSession.total_amount)}</p>
+                </div>
+                <div className="rounded-lg border border-border p-3 bg-muted/30">
+                  <p className="text-[11px] text-muted-foreground uppercase font-medium">Rumah Ter-scan</p>
+                  <p className="text-lg font-bold mt-0.5">{detailLogs.length} Rumah</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {detailFilledLogs.length} terisi • {detailEmptyLogs.length} kosong
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border p-3 bg-muted/30">
+                  <p className="text-[11px] text-muted-foreground uppercase font-medium">Petugas Penutup</p>
+                  <p className="text-sm font-semibold mt-1 truncate">{getUserName(detailSession.closed_by)}</p>
+                </div>
+                <div className="rounded-lg border border-border p-3 bg-muted/30">
+                  <p className="text-[11px] text-muted-foreground uppercase font-medium">Verifikator</p>
+                  <p className="text-sm font-semibold mt-1 truncate">{getUserName(detailSession.verified_by)}</p>
+                  {detailSession.verified_at && (
+                    <p className="text-[10px] text-muted-foreground">{formatDate(detailSession.verified_at)}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Daftar Laporan Scan Rumah */}
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold flex items-center gap-2">
+                  <QrCode className="w-4 h-4 text-primary" />
+                  Laporan Scan Rumah yang Masuk ({detailLogs.length})
+                </h3>
+                {detailLogs.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
+                    Belum ada laporan scan rumah yang masuk untuk tanggal {formatDate(detailSession.patrol_date)}.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-border">
+                    <table className="w-full text-xs sm:text-sm">
+                      <thead>
+                        <tr className="border-b border-border bg-muted/40 text-left text-muted-foreground">
+                          <th className="py-2.5 px-3 font-medium">Blok</th>
+                          <th className="py-2.5 px-3 font-medium">Kepala Keluarga</th>
+                          <th className="py-2.5 px-3 font-medium">Petugas Scan</th>
+                          <th className="py-2.5 px-3 font-medium">Waktu</th>
+                          <th className="py-2.5 px-3 font-medium text-right">Nominal</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {detailLogs.map((log) => {
+                          const house = getLogHouse(log);
+                          return (
+                            <tr key={log.id} className="hover:bg-muted/30">
+                              <td className="py-2 px-3 font-bold">{house?.block_number || "-"}</td>
+                              <td className="py-2 px-3">{house?.head_of_family || "-"}</td>
+                              <td className="py-2 px-3 text-muted-foreground">{getUserName(log.scanned_by)}</td>
+                              <td className="py-2 px-3 text-muted-foreground">{formatScanTime(log.scanned_at)}</td>
+                              <td className={cn("py-2 px-3 text-right font-semibold", log.is_empty ? "text-muted-foreground" : "text-green-600")}>
+                                {log.is_empty ? "Kosong" : formatCurrency(log.amount)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Laporan Absensi Ronda */}
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold flex items-center gap-2">
+                  <Users className="w-4 h-4 text-primary" />
+                  Laporan Absensi Petugas Ronda ({detailAttendances.length})
+                </h3>
+                {detailAttendances.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                    Belum ada catatan absensi ronda untuk tanggal {formatDate(detailSession.patrol_date)}.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-border">
+                    <table className="w-full text-xs sm:text-sm">
+                      <thead>
+                        <tr className="border-b border-border bg-muted/40 text-left text-muted-foreground">
+                          <th className="py-2 px-3 font-medium">Nama / Blok</th>
+                          <th className="py-2 px-3 font-medium">Status</th>
+                          <th className="py-2 px-3 font-medium">Jam Masuk</th>
+                          <th className="py-2 px-3 font-medium">Catatan</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {detailAttendances.map((att) => {
+                          const attUser = att.user || usersList.find((u) => u.id === att.user_id);
+                          const attHouse = attUser?.house || housesList.find((h) => h.id === attUser?.house_id);
+                          return (
+                            <tr key={att.id}>
+                              <td className="py-2 px-3 font-medium">
+                                {attUser?.full_name || att.user_id}
+                                {attHouse?.block_number ? ` (${attHouse.block_number})` : ""}
+                              </td>
+                              <td className="py-2 px-3">
+                                <span className={cn("text-[11px] px-2 py-0.5 rounded-full font-medium capitalize", getStatusBadgeColor(att.status))}>
+                                  {getStatusLabel(att.status)}
+                                </span>
+                              </td>
+                              <td className="py-2 px-3 text-muted-foreground">{att.check_in_time || "-"}</td>
+                              <td className="py-2 px-3 text-muted-foreground">{att.notes || "-"}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Modal Actions */}
+              <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-border print:hidden">
+                {detailSession.status === "waiting_handover" && canVerify && (
+                  <Button
+                    type="button"
+                    variant="success"
+                    onClick={() => handleVerifyHandover(detailSession.id)}
+                  >
+                    <CheckCircle className="w-4 h-4" />
+                    Verifikasi Terima
+                  </Button>
+                )}
+                <Button type="button" variant="outline" onClick={() => window.print()}>
+                  <Printer className="w-4 h-4" />
+                  Cetak Laporan
+                </Button>
+                <Button type="button" variant="secondary" onClick={() => setDetailSessionId(null)}>
+                  Tutup
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

@@ -76,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return true;
         }
       }
-      if (res.status === 401) {
+      if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 429) {
         return false;
       }
     } catch {
