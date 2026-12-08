@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser } from "@/lib/server-auth";
+import { syncDuesBillsForPeriods, getCurrentPeriodMonth } from "@/lib/dues-sync";
 
 export async function GET() {
   try {
     const currentUser = await getCurrentUser();
+    const currentPeriod = getCurrentPeriodMonth();
+    await syncDuesBillsForPeriods([currentPeriod]);
 
     const [
       approvedTxns,
@@ -60,7 +63,7 @@ export async function GET() {
       .filter((t) => t.type === "expense")
       .reduce((acc, t) => acc + t.amount, 0);
 
-    const latestPeriod = "2024-11";
+    const latestPeriod = currentPeriod;
     const latestDues = duesBills.filter((b) => b.period_month === latestPeriod);
     const iuranLunas = latestDues.filter((b) => b.status === "paid").length;
     const iuranBelum = latestDues.filter((b) => b.status === "unpaid").length;
@@ -69,9 +72,12 @@ export async function GET() {
       ? duesBills.filter((b) => b.house_id === currentUser.house_id && b.status === "unpaid")
       : [];
 
+    const nowDate = new Date();
+    const currentYear = nowDate.getFullYear();
+    const currentMonthIdx = nowDate.getMonth();
     const monthLabels = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
     const chartData = monthLabels.map((label, idx) => {
-      const mStr = `2024-${String(idx + 1).padStart(2, "0")}`;
+      const mStr = `${currentYear}-${String(idx + 1).padStart(2, "0")}`;
       const monthTxns = approvedTxns.filter((t) => t.transaction_date.startsWith(mStr));
       return {
         month: label,
@@ -100,8 +106,8 @@ export async function GET() {
       user: currentUser ? sanitizeUser(currentUser) : null,
       summary: {
         total_saldo: totalIncome - totalExpense,
-        pemasukan_bulan_ini: chartData[10]?.pemasukan || totalIncome,
-        pengeluaran_bulan_ini: chartData[10]?.pengeluaran || totalExpense,
+        pemasukan_bulan_ini: chartData[currentMonthIdx]?.pemasukan || 0,
+        pengeluaran_bulan_ini: chartData[currentMonthIdx]?.pengeluaran || 0,
         jimpitan_minggu_ini: jimpitanMingguIni,
         aset_dipinjam: borrowedLoansCount,
         total_rumah: housesCount,

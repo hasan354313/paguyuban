@@ -206,3 +206,28 @@ export function makeRecordId(prefix: string): string {
   const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
   return `${prefix}-${y}${m}${d}-${rand}`;
 }
+
+export function terbilangRupiah(amount: number): string {
+  const n = Math.floor(Math.abs(amount));
+  if (n === 0) return "Nol rupiah";
+
+  const satuan = [
+    "", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan",
+    "sepuluh", "sebelas",
+  ];
+
+  const convert = (num: number): string => {
+    if (num < 12) return satuan[num];
+    if (num < 20) return `${satuan[num - 10]} belas`;
+    if (num < 100) return `${satuan[Math.floor(num / 10)]} puluh ${convert(num % 10)}`.trim();
+    if (num < 200) return `seratus ${convert(num - 100)}`.trim();
+    if (num < 1000) return `${satuan[Math.floor(num / 100)]} ratus ${convert(num % 100)}`.trim();
+    if (num < 2000) return `seribu ${convert(num - 1000)}`.trim();
+    if (num < 1_000_000) return `${convert(Math.floor(num / 1000))} ribu ${convert(num % 1000)}`.trim();
+    if (num < 1_000_000_000) return `${convert(Math.floor(num / 1_000_000))} juta ${convert(num % 1_000_000)}`.trim();
+    return `${convert(Math.floor(num / 1_000_000_000))} miliar ${convert(num % 1_000_000_000)}`.trim();
+  };
+
+  const words = convert(n).replace(/\s+/g, " ").trim();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)} rupiah`;
+}

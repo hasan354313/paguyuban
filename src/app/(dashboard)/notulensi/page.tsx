@@ -25,7 +25,7 @@ interface DraftAttendance {
 
 export default function NotulensiPertemuanPage() {
   const { user } = useAuth();
-  const canView = Boolean(user && ["ketua", "wakil", "sekretaris"].includes(user.role));
+  const canView = Boolean(user);
   const canWrite = Boolean(user && ["sekretaris", "ketua"].includes(user.role));
   const isKetua = user?.role === "ketua";
   const isWakil = user?.role === "wakil";
@@ -316,9 +316,11 @@ export default function NotulensiPertemuanPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 print:hidden">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Notulensi Pertemuan</h1>
+          <h1 className="text-2xl font-bold text-foreground">Notulensi Rapat</h1>
           <p className="text-sm text-muted-foreground">
-            Pencatatan hasil rapat paguyuban oleh Sekretaris &amp; pengesahan resmi oleh Ketua dan Wakil Ketua
+            {canWrite || isKetua || isWakil
+              ? "Pencatatan hasil rapat paguyuban oleh Sekretaris & pengesahan resmi oleh Ketua dan Wakil Ketua"
+              : "Daftar hasil notulensi rapat Paguyuban Perumahan Bukit Tentrem"}
           </p>
         </div>
         {canWrite && (

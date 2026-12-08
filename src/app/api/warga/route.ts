@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
 import { DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
 import { generateUsername, makeHouseId, makeUserId, makeDuesId, generateQrToken, formatBlockNumber } from "@/lib/utils";
+import { getCurrentPeriodMonth } from "@/lib/dues-sync";
 import { syncHousePatrolSchedules } from "@/lib/patrol-sync";
 import { type HouseStatus, type PatrolDay } from "@/lib/types";
 
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
 
       // Buat tagihan bulan berjalan otomatis jika rumah dihuni
       if (newHouse.status === "occupied") {
-        const currentPeriod = "2024-11";
+        const currentPeriod = getCurrentPeriodMonth();
         await tx.duesBill.create({
           data: {
             id: makeDuesId(cleanBlock, currentPeriod),

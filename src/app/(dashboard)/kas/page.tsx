@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Wallet, TrendingUp, TrendingDown, Receipt, BookOpen, CheckCircle,
@@ -9,7 +9,8 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
-import { mockDashboardSummary, mockCashTransactions, mockDuesBills } from "@/lib/mock-data";
+import { mockCashTransactions } from "@/lib/mock-data";
+import { type CashTransaction } from "@/lib/types";
 import { formatCurrency, formatDate, cn, getStatusBadgeColor, getStatusLabel } from "@/lib/utils";
 import { CASH_CATEGORIES } from "@/lib/constants";
 
@@ -18,15 +19,33 @@ export default function KasOverviewPage() {
   const canCreate = hasPermission("kas", "create");
   const canApprove = hasPermission("kas", "approve");
 
-  const totalPemasukan = mockCashTransactions
+  const [transactions, setTransactions] = useState<CashTransaction[]>([]);
+
+  useEffect(() => {
+    fetch("/api/kas/transaksi")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.transactions)) {
+          setTransactions(data.transactions);
+        } else {
+          setTransactions(mockCashTransactions);
+        }
+      })
+      .catch(() => {
+        setTransactions(mockCashTransactions);
+      });
+  }, []);
+
+  const totalPemasukan = transactions
     .filter((t) => t.type === "income" && t.status === "approved")
     .reduce((acc, t) => acc + t.amount, 0);
 
-  const totalPengeluaran = mockCashTransactions
+  const totalPengeluaran = transactions
     .filter((t) => t.type === "expense" && t.status === "approved")
     .reduce((acc, t) => acc + t.amount, 0);
 
-  const pendingExpenses = mockCashTransactions.filter((t) => t.status === "pending");
+  const saldoKas = totalPemasukan - totalPengeluaran;
+  const pendingExpenses = transactions.filter((t) => t.status === "pending");
 
   const getCategoryName = (catId: number) => {
     const all = [...CASH_CATEGORIES.income, ...CASH_CATEGORIES.expense];
@@ -88,7 +107,7 @@ export default function KasOverviewPage() {
           <CardContent className="p-5 flex items-center justify-between">
             <div>
               <p className="text-xs text-muted-foreground font-medium uppercase">Saldo Kas Resmi</p>
-              <p className="text-2xl font-bold mt-1">{formatCurrency(mockDashboardSummary.total_saldo)}</p>
+              <p className="text-2xl font-bold mt-1">{formatCurrency(saldoKas)}</p>
             </div>
             <div className="w-12 h-12 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center">
               <Wallet className="w-6 h-6 text-blue-600" />
@@ -131,7 +150,7 @@ export default function KasOverviewPage() {
               </div>
               <CardTitle className="text-base">Master Iuran Warga</CardTitle>
               <CardDescription>
-                Pantau status lunas/belum bayar per rumah & kirim kuitansi WhatsApp
+                Pantau status lunas/belum bayar per rumah &amp; kirim kwitansi WhatsApp
               </CardDescription>
             </CardHeader>
           </Card>
@@ -190,7 +209,7 @@ export default function KasOverviewPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {mockCashTransactions.slice(0, 6).map((txn) => (
+                {transactions.slice(0, 6).map((txn) => (
                   <tr key={txn.id} className="hover:bg-muted/50">
                     <td className="py-3 whitespace-nowrap">{formatDate(txn.transaction_date)}</td>
                     <td className="py-3">{getCategoryName(txn.category_id)}</td>

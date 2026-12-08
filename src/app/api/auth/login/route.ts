@@ -40,6 +40,13 @@ export async function POST(req: Request) {
     return res;
   } catch (error) {
     console.error("Login error:", error);
+    const prismaCode = (error as { code?: string })?.code;
+    if (prismaCode === "P1001" || (error instanceof Error && error.message.includes("Can't reach database server"))) {
+      return NextResponse.json(
+        { error: "Database MySQL tidak merespons. Silakan restart MySQL di XAMPP Control Panel." },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ error: "Gagal memproses login" }, { status: 500 });
   }
 }

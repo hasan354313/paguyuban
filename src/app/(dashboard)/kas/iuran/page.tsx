@@ -1,15 +1,17 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Search, CheckCircle2, XCircle, Send, Filter, Info, AlertTriangle } from "lucide-react";
+import { Search, CheckCircle2, XCircle, Send, Filter, Info, AlertTriangle, Copy, Check, X, ExternalLink, Printer, Download } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { KuitansiCard, type KuitansiData } from "@/components/kuitansi-card";
+import { generateKwitansiPdfBlob } from "@/lib/kuitansi-pdf";
 import { useAuth } from "@/contexts/auth-context";
-import { mockDuesBills, mockHouses } from "@/lib/mock-data";
-import { DUES_BREAKDOWN } from "@/lib/constants";
+import { mockDuesBills, mockHouses, mockUsers } from "@/lib/mock-data";
+import { DUES_BREAKDOWN, APP_NAME, APP_SHORT_NAME, APP_ADDRESS } from "@/lib/constants";
 import { type DuesBill, type House } from "@/lib/types";
-import { formatCurrency, formatPeriodMonth, cn, getStatusBadgeColor, getStatusLabel } from "@/lib/utils";
+import { formatCurrency, formatDate, formatPeriodMonth, cn, getStatusBadgeColor, getStatusLabel, getRoleName } from "@/lib/utils";
 
 export default function IuranWargaPage() {
   const { user, hasPermission } = useAuth();
@@ -18,21 +20,61 @@ export default function IuranWargaPage() {
 
   const [bills, setBills] = useState<DuesBill[]>(mockDuesBills);
   const [housesList, setHousesList] = useState<House[]>(mockHouses);
+  const [recentPeriods, setRecentPeriods] = useState<string[]>([
+    "2024-12", "2024-11", "2024-10", "2024-09", "2024-08",
+  ]);
+  const [generatedOlderPeriods, setGeneratedOlderPeriods] = useState<string[]>([]);
+  const [selectedPeriod, setSelectedPeriod] = useState("2024-11");
+  const [periodInitialized, setPeriodInitialized] = useState(false);
 
   useEffect(() => {
-    fetch("/api/kas/iuran")
+    const now = new Date();
+    const recent: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      recent.push(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`);
+    }
+    const older: string[] = [];
+    for (let i = 5; i < 36; i++) {
+      const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      older.push(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`);
+    }
+    setRecentPeriods(recent);
+    setGeneratedOlderPeriods(older);
+    setSelectedPeriod(recent[0]);
+    setPeriodInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    if (!periodInitialized) return;
+    const query =
+      selectedPeriod && selectedPeriod !== "all"
+        ? `?period=${encodeURIComponent(selectedPeriod)}`
+        : "";
+    fetch(`/api/kas/iuran${query}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (Array.isArray(data?.bills)) setBills(data.bills);
         if (Array.isArray(data?.houses)) setHousesList(data.houses);
       })
       .catch(() => {});
-  }, []);
-  const [selectedPeriod, setSelectedPeriod] = useState("2024-11");
+  }, [periodInitialized, selectedPeriod]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "paid" | "unpaid">("all");
+  const [waPreviewBill, setWaPreviewBill] = useState<DuesBill | null>(null);
+  const [waTargetPhone, setWaTargetPhone] = useState("");
+  const [copiedReceipt, setCopiedReceipt] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [printBill, setPrintBill] = useState<DuesBill | null>(null);
 
-  const periods = ["2024-12", "2024-11", "2024-10", "2024-09", "2024-08"];
+  const olderPeriods = Array.from(
+    new Set([
+      ...generatedOlderPeriods,
+      ...bills.map((b) => b.period_month).filter((p) => !recentPeriods.includes(p)),
+    ])
+  )
+    .filter((p) => !recentPeriods.includes(p))
+    .sort((a, b) => b.localeCompare(a));
 
   // Kewajiban khusus rumah warga yang sedang login
   const myHouse = user?.house || housesList.find((h) => h.id === user?.house_id);
@@ -47,9 +89,9 @@ export default function IuranWargaPage() {
       if (statusFilter !== "all" && b.status !== statusFilter) return false;
       return true;
     }
-    if (b.period_month !== selectedPeriod) return false;
+    if (selectedPeriod !== "all" && b.period_month !== selectedPeriod) return false;
     if (statusFilter !== "all" && b.status !== statusFilter) return false;
-    const house = b.house || mockHouses.find((h) => h.id === b.house_id);
+    const house = b.house || housesList.find((h) => h.id === b.house_id);
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       return (
@@ -91,16 +133,156 @@ export default function IuranWargaPage() {
     );
   };
 
-  const handleSendWA = (bill: DuesBill) => {
-    const house = bill.house || mockHouses.find((h) => h.id === bill.house_id);
-    const msg = encodeURIComponent(
-      `Kuitansi Digital Paguyuban Perumahan Bukit Tentrem (PATREM)\nJambean, Triwidadi, Pajangan, Bantul\n\nBlok: ${house?.block_number}\nNama: ${house?.head_of_family}\nPeriode: ${formatPeriodMonth(bill.period_month)}\nRincian:\n- Uang Kas Warga: ${formatCurrency(DUES_BREAKDOWN.kas_warga)}\n- Uang Kebersihan: ${formatCurrency(DUES_BREAKDOWN.kebersihan)}\nTotal Nominal: ${formatCurrency(bill.amount)}\nStatus: LUNAS\nTerima kasih.`
-    );
-    window.open(`https://wa.me/${house?.phone_wa?.replace(/^0/, "62")}?text=${msg}`, "_blank");
+  const formatWaPhone = (phone?: string | null): string | null => {
+    if (!phone) return null;
+    const digits = phone.replace(/\D/g, "");
+    if (!digits) return null;
+    if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+    if (digits.startsWith("8")) return `62${digits}`;
+    return digits;
+  };
+
+  const formatReceiptNo = (billId: string) =>
+    billId.toUpperCase().replace(/^DUES(?:-HOUSE)?/i, "BTT");
+
+  const buildReceiptText = (bill: DuesBill, house?: House) => {
+    const kasAmt = DUES_BREAKDOWN.kas_warga;
+    const cleanAmt = DUES_BREAKDOWN.kebersihan;
+    const paidDateText = bill.paid_at ? formatDate(bill.paid_at) : "-";
+    return [
+      "*KWITANSI DIGITAL PEMBAYARAN IURAN*",
+      `*${APP_NAME} (${APP_SHORT_NAME})*`,
+      `_${APP_ADDRESS}_`,
+      "─────────────────────────",
+      `No. Kwitansi : #${formatReceiptNo(bill.id)}`,
+      `Blok / Rumah : ${house?.block_number || "-"}`,
+      `Kepala Kel.  : ${house?.head_of_family || "-"}`,
+      `Periode      : ${formatPeriodMonth(bill.period_month)}`,
+      `Tgl Bayar    : ${paidDateText}`,
+      "─────────────────────────",
+      "*Rincian Pembayaran:*",
+      `• Uang Kas Warga  : ${formatCurrency(kasAmt)}`,
+      `• Uang Kebersihan : ${formatCurrency(cleanAmt)}`,
+      "─────────────────────────",
+      `*Total Dibayar : ${formatCurrency(bill.amount)}*`,
+      "*Status        : LUNAS ✅*",
+      "─────────────────────────",
+      "Terima kasih atas partisipasi dan ketertiban pembayaran iuran warga.",
+    ].join("\n");
+  };
+
+  const handleOpenWaPreview = (bill: DuesBill) => {
+    const house = bill.house || housesList.find((h) => h.id === bill.house_id);
+    setWaTargetPhone(house?.phone_wa || "");
+    setCopiedReceipt(false);
+    setWaPreviewBill(bill);
+  };
+
+  const waPreviewHouse = waPreviewBill
+    ? waPreviewBill.house || housesList.find((h) => h.id === waPreviewBill.house_id)
+    : undefined;
+  const waPreviewText = waPreviewBill ? buildReceiptText(waPreviewBill, waPreviewHouse) : "";
+  const waNormalizedPhone = formatWaPhone(waTargetPhone);
+  const waHref = waNormalizedPhone
+    ? `https://wa.me/${waNormalizedPhone}?text=${encodeURIComponent(waPreviewText)}`
+    : null;
+
+  const buildKuitansiDataForBill = (bill: DuesBill, house?: House): KuitansiData => {
+    const pReceiver = bill.received_by ? mockUsers.find((u) => u.id === bill.received_by) : undefined;
+    return {
+      receiptNumber: formatReceiptNo(bill.id),
+      receiptDate: (bill.paid_at ? formatDate(bill.paid_at) : formatDate(new Date())).toUpperCase(),
+      receivedFromName: house?.head_of_family || "Warga Perumahan",
+      receivedFromAddress: `Blok ${house?.block_number || "-"}, Perumahan Bukit Tentrem`,
+      amount: bill.amount,
+      purpose: `Pembayaran Iuran Bulanan ${APP_NAME} periode ${formatPeriodMonth(
+        bill.period_month
+      )} (Uang Kas Warga ${formatCurrency(DUES_BREAKDOWN.kas_warga)} + Uang Kebersihan ${formatCurrency(
+        DUES_BREAKDOWN.kebersihan
+      )}).`,
+      receiverName: pReceiver?.full_name || user?.full_name || "Bendahara Paguyuban",
+      receiverRole: pReceiver
+        ? getRoleName(pReceiver.role)
+        : user
+        ? getRoleName(user.role)
+        : "Bendahara Paguyuban",
+    };
+  };
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const handleDownloadPdfOnly = async () => {
+    if (!waPreviewBill || isGeneratingPdf) return;
+    setIsGeneratingPdf(true);
+    try {
+      const kData = buildKuitansiDataForBill(waPreviewBill, waPreviewHouse);
+      const blob = await generateKwitansiPdfBlob(kData);
+      const safeBlock = (waPreviewHouse?.block_number || "Warga").replace(/[^a-zA-Z0-9-]/g, "");
+      triggerBlobDownload(blob, `Kwitansi-PATREM-${safeBlock}-${waPreviewBill.period_month}.pdf`);
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  const handleSendPdfToWa = async () => {
+    if (!waPreviewBill || isGeneratingPdf) return;
+    setIsGeneratingPdf(true);
+    try {
+      const kData = buildKuitansiDataForBill(waPreviewBill, waPreviewHouse);
+      const blob = await generateKwitansiPdfBlob(kData);
+      const safeBlock = (waPreviewHouse?.block_number || "Warga").replace(/[^a-zA-Z0-9-]/g, "");
+      const filename = `Kwitansi-PATREM-${safeBlock}-${waPreviewBill.period_month}.pdf`;
+      const pdfFile = new File([blob], filename, { type: "application/pdf" });
+
+      // Di HP/browser yang mendukung Web Share API file, langsung buka share sheet untuk pilih WhatsApp
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [pdfFile] })
+      ) {
+        try {
+          await navigator.share({
+            files: [pdfFile],
+            title: `Kwitansi Iuran Blok ${waPreviewHouse?.block_number || "-"}`,
+            text: waPreviewText,
+          });
+          return;
+        } catch {
+          // Jika dibatalkan atau tidak didukung, lanjut download + buka chat WA
+        }
+      }
+
+      // Download PDF lalu buka chat WhatsApp warga tujuan
+      triggerBlobDownload(blob, filename);
+      if (waHref) {
+        window.open(waHref, "_blank", "noopener,noreferrer");
+      }
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  const handleCopyReceipt = async () => {
+    if (!waPreviewText) return;
+    try {
+      await navigator.clipboard.writeText(waPreviewText);
+      setCopiedReceipt(true);
+      setTimeout(() => setCopiedReceipt(false), 2000);
+    } catch {}
   };
 
   return (
     <div className="space-y-6">
+      <div className="print:hidden space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-foreground">
           {isWarga ? "Iuran Warga Saya" : "Master Iuran Warga"}
@@ -178,8 +360,8 @@ export default function IuranWargaPage() {
       {/* Period & Filter */}
       <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
         {!isWarga ? (
-          <div className="flex flex-wrap gap-2">
-            {periods.map((p) => (
+          <div className="flex flex-wrap items-center gap-2">
+            {recentPeriods.map((p) => (
               <Button
                 key={p}
                 variant={selectedPeriod === p ? "default" : "outline"}
@@ -189,10 +371,31 @@ export default function IuranWargaPage() {
                 {formatPeriodMonth(p)}
               </Button>
             ))}
+            <select
+              aria-label="Pilih bulan sebelumnya"
+              className={cn(
+                "h-9 rounded-lg border px-3 text-xs sm:text-sm font-medium bg-background",
+                !recentPeriods.includes(selectedPeriod)
+                  ? "border-primary text-primary ring-1 ring-primary"
+                  : "border-input text-foreground"
+              )}
+              value={!recentPeriods.includes(selectedPeriod) ? selectedPeriod : ""}
+              onChange={(e) => {
+                if (e.target.value) setSelectedPeriod(e.target.value);
+              }}
+            >
+              <option value="">Bulan Sebelumnya...</option>
+              <option value="all">Semua Bulan (Rekap Total)</option>
+              {olderPeriods.map((p) => (
+                <option key={p} value={p}>
+                  {formatPeriodMonth(p)}
+                </option>
+              ))}
+            </select>
           </div>
         ) : (
           <div className="text-sm font-medium text-muted-foreground">
-            Riwayat Tagihan Rumah Blok {myHouse?.block_number} (2024)
+            Riwayat Tagihan Rumah Blok {myHouse?.block_number}
           </div>
         )}
 
@@ -282,7 +485,7 @@ export default function IuranWargaPage() {
               </thead>
               <tbody className="divide-y divide-border">
                 {filteredBills.map((bill) => {
-                  const house = bill.house || mockHouses.find((h) => h.id === bill.house_id);
+                  const house = bill.house || housesList.find((h) => h.id === bill.house_id);
                   return (
                     <tr key={bill.id} className="hover:bg-muted/50">
                       <td className="py-3 font-semibold">
@@ -304,10 +507,16 @@ export default function IuranWargaPage() {
                           </Button>
                         )}
                         {bill.status === "paid" && (
-                          <Button size="sm" variant="outline" onClick={() => handleSendWA(bill)}>
-                            <Send className="w-3.5 h-3.5" />
-                            Kuitansi WA
-                          </Button>
+                          <>
+                            <Button size="sm" variant="outline" onClick={() => setPrintBill(bill)}>
+                              <Printer className="w-3.5 h-3.5" />
+                              Cetak
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => handleOpenWaPreview(bill)}>
+                              <Send className="w-3.5 h-3.5" />
+                              Kwitansi WA
+                            </Button>
+                          </>
                         )}
                       </td>
                     </tr>
@@ -318,6 +527,124 @@ export default function IuranWargaPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Modal Preview & Kirim Kwitansi PDF ke WA */}
+      {waPreviewBill && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          onClick={() => setWaPreviewBill(null)}
+        >
+          <Card
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl border-primary/40"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader className="flex flex-row items-start justify-between gap-2 pb-4 border-b border-border">
+              <div>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Send className="w-4 h-4 text-primary" />
+                  Kirim Kwitansi PDF ke WhatsApp
+                </CardTitle>
+                <CardDescription className="mt-1">
+                  Blok {waPreviewHouse?.block_number || "-"} — {waPreviewHouse?.head_of_family || "Warga"}
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setWaPreviewBill(null)}
+                aria-label="Tutup modal"
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4 pt-4">
+              <div>
+                <label className="text-xs font-medium text-muted-foreground">
+                  No. WhatsApp Tujuan (Otomatis dari Data Warga)
+                </label>
+                <Input
+                  placeholder="Contoh: 081234567890"
+                  value={waTargetPhone}
+                  onChange={(e) => setWaTargetPhone(e.target.value)}
+                  className="mt-1 font-mono"
+                />
+                {!waNormalizedPhone && (
+                  <p className="text-[11px] text-destructive mt-1">
+                    Nomor WhatsApp belum valid. Isi nomor tujuan terlebih dahulu untuk membuka WhatsApp.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-muted-foreground">
+                  Pratinjau Format Kwitansi PDF
+                </label>
+                <div className="mt-1 overflow-x-auto rounded-lg border border-border">
+                  <KuitansiCard data={buildKuitansiDataForBill(waPreviewBill, waPreviewHouse)} />
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1.5">
+                  Klik <strong>Unduh PDF &amp; Kirim WA</strong> untuk mengunduh file PDF kwitansi (atau langsung bagikan lewat menu Share di HP) dan membuka chat WhatsApp warga.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-border">
+                <Button type="button" variant="outline" onClick={handleCopyReceipt}>
+                  {copiedReceipt ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                  {copiedReceipt ? "Tersalin!" : "Salin Teks"}
+                </Button>
+                <Button type="button" variant="outline" disabled={isGeneratingPdf} onClick={handleDownloadPdfOnly}>
+                  <Download className="w-4 h-4" />
+                  {isGeneratingPdf ? "Membuat PDF..." : "Unduh PDF"}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={!waHref || isGeneratingPdf}
+                  onClick={handleSendPdfToWa}
+                  className="bg-green-600 hover:bg-green-700 text-white"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  {isGeneratingPdf ? "Memproses..." : "Unduh PDF & Kirim WA"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+      </div>
+
+      {/* Popup Modal Cetak Kwitansi */}
+      {printBill && (() => {
+        const pHouse = printBill.house || housesList.find((h) => h.id === printBill.house_id);
+        const kuitansiData = buildKuitansiDataForBill(printBill, pHouse);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 print:static print:bg-transparent print:p-0"
+            onClick={() => setPrintBill(null)}
+          >
+            <div
+              className="w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-3 print:max-h-none print:overflow-visible"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2 bg-background rounded-xl border border-border px-4 py-3 print:hidden">
+                <p className="text-sm font-semibold">
+                  Pratinjau Cetak Kwitansi — Blok {pHouse?.block_number || "-"}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" onClick={() => window.print()}>
+                    <Printer className="w-4 h-4" />
+                    Cetak Kwitansi
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setPrintBill(null)} aria-label="Tutup popup">
+                    <X className="w-4 h-4" />
+                  </Button>
+                </div>
+              </div>
+              <KuitansiCard data={kuitansiData} />
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -30,6 +30,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         if (data?.user) {
           setUser(data.user);
+          localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(data.user));
+        } else if (data && data.user === null) {
+          // Server menolak / tidak memiliki sesi cookie yang valid -> bersihkan sesi lokal agar tidak half-logged-in
+          localStorage.removeItem(LOCAL_USER_KEY);
+          setUser(null);
         } else {
           const saved = localStorage.getItem(LOCAL_USER_KEY);
           if (saved) {
@@ -76,7 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return true;
         }
       }
-      if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 429) {
+      if (!res.ok) {
         return false;
       }
     } catch {

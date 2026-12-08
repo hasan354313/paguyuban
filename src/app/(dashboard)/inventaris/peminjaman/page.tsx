@@ -20,6 +20,10 @@ export default function PeminjamanInventarisPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    const now = new Date();
+    const due = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2);
+    setLoanDate(now.toLocaleDateString("en-CA"));
+    setDueDate(due.toLocaleDateString("en-CA"));
     fetch("/api/inventaris/peminjaman")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -31,8 +35,8 @@ export default function PeminjamanInventarisPage() {
 
   const [itemId, setItemId] = useState(mockInventoryItems[0].id);
   const [qty, setQty] = useState("1");
-  const [loanDate, setLoanDate] = useState("2024-11-25");
-  const [dueDate, setDueDate] = useState("2024-11-27");
+  const [loanDate, setLoanDate] = useState("");
+  const [dueDate, setDueDate] = useState("");
 
   const getItem = (id: string) => items.find((i) => i.id === id);
   const getUserName = (id: string) => mockUsers.find((u) => u.id === id)?.full_name || id;

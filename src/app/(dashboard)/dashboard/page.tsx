@@ -29,9 +29,7 @@ export default function DashboardPage() {
   const [announcements, setAnnouncements] = useState(mockAnnouncements);
   const [attendances, setAttendances] = useState(mockPatrolAttendances);
   const [usersList, setUsersList] = useState(mockUsers);
-  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(
-    mockCashTransactions.filter((t) => t.status === "pending").length
-  );
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [apiUnpaidBills, setApiUnpaidBills] = useState<typeof mockDuesBills | null>(null);
   const [apiUnpaidFines, setApiUnpaidFines] = useState<InventoryLoan[] | null>(null);
   const [apiMyOverdueLoans, setApiMyOverdueLoans] = useState<InventoryLoan[] | null>(null);

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, SESSION_COOKIE_NAME } from "@/lib/server-auth";
+import { signSessionToken } from "@/lib/security";
 import { type UserRole } from "@/lib/types";
 
 export async function GET() {
@@ -30,9 +31,10 @@ export async function POST(req: Request) {
     }
 
     const res = NextResponse.json({ user: sanitizeUser(target) });
-    res.cookies.set(SESSION_COOKIE_NAME, target.id, {
+    res.cookies.set(SESSION_COOKIE_NAME, signSessionToken(target.id), {
       httpOnly: true,
       sameSite: "lax",
+      secure: req.headers.get("x-forwarded-proto") === "https",
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
     });

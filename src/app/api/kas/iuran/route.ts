@@ -1,9 +1,19 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, writeAuditLog } from "@/lib/server-auth";
+import { syncDuesBillsForPeriods, getRecentPeriodMonths } from "@/lib/dues-sync";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const { searchParams } = new URL(req.url);
+    const period = searchParams.get("period");
+    const periodsToSync =
+      period && /^\d{4}-\d{2}$/.test(period)
+        ? [period]
+        : getRecentPeriodMonths(5);
+
+    await syncDuesBillsForPeriods(periodsToSync);
+
     const [bills, houses] = await Promise.all([
       prisma.duesBill.findMany({
         include: { house: true },

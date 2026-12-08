@@ -19,6 +19,7 @@ export default function BukuKasPage() {
   const [usersList, setUsersList] = useState<User[]>(mockUsers);
 
   useEffect(() => {
+    setFormDate(new Date().toLocaleDateString("en-CA"));
     fetch("/api/kas/transaksi")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -36,7 +37,7 @@ export default function BukuKasPage() {
   const [formCategory, setFormCategory] = useState<number>(7);
   const [formAmount, setFormAmount] = useState<string>("");
   const [formDesc, setFormDesc] = useState<string>("");
-  const [formDate, setFormDate] = useState<string>("2024-11-25");
+  const [formDate, setFormDate] = useState<string>("");
   const [formProofName, setFormProofName] = useState<string>("");
 
   const getCategoryName = (catId: number) => {

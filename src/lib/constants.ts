@@ -186,10 +186,10 @@ export const NAV_ITEMS = [
     roles: ["ketua", "wakil", "sekretaris", "bendahara", "inventaris", "warga"] as UserRole[],
   },
   {
-    title: "Notulensi Pertemuan",
+    title: "Notulensi Rapat",
     href: "/notulensi",
     icon: "FileText",
-    roles: ["ketua", "wakil", "sekretaris"] as UserRole[],
+    roles: ["ketua", "wakil", "sekretaris", "bendahara", "inventaris", "warga"] as UserRole[],
   },
   {
     title: "Manajemen Pengurus",
