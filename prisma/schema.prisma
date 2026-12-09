@@ -92,6 +92,7 @@ model House {
   status         HouseStatus @default(occupied)
   phone_wa       String?     @db.VarChar(20)
   patrol_group   PatrolDay?
+  joined_at      String      @default("2024-06-01") @db.Char(10)
   created_at     DateTime    @default(now())
 
   users              User[]

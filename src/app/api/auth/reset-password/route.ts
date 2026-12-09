@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/server-auth";
+import { getCurrentUser, writeAuditLog } from "@/lib/server-auth";
+import { DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
+import { maskContact, sendOtpEmail, sendOtpWhatsApp } from "@/lib/otp-sender";
 import { type OtpChannel } from "@/lib/types";
 
 export async function POST(req: Request) {
@@ -17,7 +19,7 @@ export async function POST(req: Request) {
       if (!targetUser && body.identifier) {
         const q = String(body.identifier).trim().toLowerCase();
         targetUser = await prisma.user.findFirst({
-          where: { OR: [{ username: q }, { email: q }, { phone_wa: q }] },
+          where: { OR: [{ username: q }, { email: q }, { phone_wa: q }], is_active: true },
           include: { house: true },
         });
       }
@@ -26,26 +28,66 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Akun tidak ditemukan" }, { status: 404 });
       }
 
-      const otpPlain = String(Math.floor(100000 + Math.random() * 900000));
+      // Cooldown 30 detik antar permintaan OTP untuk mencegah spam
+      const recentOtp = await prisma.otpVerification.findFirst({
+        where: {
+          user_id: targetUser.id,
+          purpose: "reset_password",
+          created_at: { gt: new Date(Date.now() - 30 * 1000) },
+        },
+        orderBy: { created_at: "desc" },
+      });
+      if (recentOtp) {
+        return NextResponse.json(
+          { error: "Tunggu 30 detik sebelum meminta kode OTP baru." },
+          { status: 429 }
+        );
+      }
+
+      const channel: OtpChannel = body.channel === "email" ? "email" : "whatsapp";
+      const otpPlain = String(crypto.randomInt(100000, 1000000));
       const otpHash = crypto.createHash("sha256").update(otpPlain).digest("hex");
       const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+      // Kirim OTP terlebih dahulu melalui gateway production (Email SMTP / WhatsApp Gateway)
+      const sendResult =
+        channel === "email"
+          ? await sendOtpEmail(targetUser.email, targetUser.full_name, otpPlain)
+          : await sendOtpWhatsApp(targetUser.phone_wa, targetUser.full_name, otpPlain);
+
+      if (!sendResult.ok) {
+        return NextResponse.json({ error: sendResult.error }, { status: sendResult.status });
+      }
+
+      // Nonaktifkan OTP lama yang belum dipakai & simpan OTP baru hanya jika pengiriman berhasil
+      await prisma.otpVerification.updateMany({
+        where: {
+          user_id: targetUser.id,
+          purpose: "reset_password",
+          used_at: null,
+        },
+        data: { used_at: new Date() },
+      });
 
       await prisma.otpVerification.create({
         data: {
           user_id: targetUser.id,
-          channel: (body.channel as OtpChannel) || "whatsapp",
+          channel,
           purpose: "reset_password",
           otp_hash: otpHash,
           expires_at: expiresAt,
         },
       });
 
-      // Di production, otpPlain dikirim via gateway WhatsApp/Email (tidak dikembalikan ke response).
-      // Untuk simulasi pengembangan, sertakan info masked.
+      const maskedTarget = maskContact(
+        channel,
+        channel === "email" ? targetUser.email : targetUser.phone_wa
+      );
+
       return NextResponse.json({
         ok: true,
-        message: `OTP dikirim via ${body.channel || "whatsapp"}`,
-        devOtpPreview: process.env.NODE_ENV !== "production" ? otpPlain : undefined,
+        maskedTarget,
+        message: `Kode OTP 6 digit telah dikirim ke ${channel === "email" ? "Email" : "WhatsApp"} ${maskedTarget} (berlaku 5 menit).`,
       });
     }
 
@@ -56,13 +98,32 @@ export async function POST(req: Request) {
       if (!targetUser && body.identifier) {
         const q = String(body.identifier).trim().toLowerCase();
         targetUser = await prisma.user.findFirst({
-          where: { OR: [{ username: q }, { email: q }, { phone_wa: q }] },
+          where: { OR: [{ username: q }, { email: q }, { phone_wa: q }], is_active: true },
           include: { house: true },
         });
       }
 
       if (!targetUser) {
         return NextResponse.json({ error: "Akun tidak ditemukan" }, { status: 404 });
+      }
+
+      const newPassword = String(body.new_password || "");
+      if (newPassword.length < 6) {
+        return NextResponse.json(
+          { error: "Password baru minimal 6 karakter." },
+          { status: 400 }
+        );
+      }
+      if (newPassword === DEFAULT_WARGA_PASSWORD) {
+        return NextResponse.json(
+          { error: `Password baru tidak boleh sama dengan password default ("${DEFAULT_WARGA_PASSWORD}").` },
+          { status: 400 }
+        );
+      }
+
+      const cleanOtp = String(body.otp || "").replace(/\D/g, "");
+      if (cleanOtp.length !== 6) {
+        return NextResponse.json({ error: "Kode OTP harus 6 digit angka." }, { status: 400 });
       }
 
       const latestOtp = await prisma.otpVerification.findFirst({
@@ -79,11 +140,16 @@ export async function POST(req: Request) {
       }
 
       if (latestOtp.attempts >= 3) {
-        return NextResponse.json({ error: "Batas percobaan OTP tercapai (maks 3 kali)" }, { status: 429 });
+        return NextResponse.json({ error: "Batas percobaan OTP tercapai (maks 3 kali). Minta OTP baru." }, { status: 429 });
       }
 
-      const inputHash = crypto.createHash("sha256").update(String(body.otp)).digest("hex");
-      if (inputHash !== latestOtp.otp_hash) {
+      const inputHash = crypto.createHash("sha256").update(cleanOtp).digest("hex");
+      const inputBuf = Buffer.from(inputHash);
+      const storedBuf = Buffer.from(latestOtp.otp_hash);
+      const isOtpMatch =
+        inputBuf.length === storedBuf.length && crypto.timingSafeEqual(inputBuf, storedBuf);
+
+      if (!isOtpMatch) {
         await prisma.otpVerification.update({
           where: { id: latestOtp.id },
           data: { attempts: { increment: 1 } },
@@ -91,7 +157,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Kode OTP tidak sesuai" }, { status: 400 });
       }
 
-      const newHash = await bcrypt.hash(String(body.new_password), 10);
+      const newHash = await bcrypt.hash(newPassword, 10);
       await prisma.$transaction([
         prisma.otpVerification.update({
           where: { id: latestOtp.id },
@@ -102,6 +168,16 @@ export async function POST(req: Request) {
           data: { password_hash: newHash },
         }),
       ]);
+
+      try {
+        await writeAuditLog({
+          userId: targetUser.id,
+          action: "RESET_PASSWORD",
+          tableName: "users",
+          recordId: targetUser.id,
+          newValues: { via_otp: true, channel: latestOtp.channel },
+        });
+      } catch {}
 
       return NextResponse.json({ ok: true });
     }

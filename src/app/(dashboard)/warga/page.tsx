@@ -9,7 +9,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { mockHouses, mockUsers } from "@/lib/mock-data";
 import { PATROL_DAYS, DEFAULT_WARGA_PASSWORD, BLOCK_LETTERS } from "@/lib/constants";
 import { type House, type HouseStatus, type PatrolDay, type User } from "@/lib/types";
-import { cn, getStatusBadgeColor, getStatusLabel, generateId, generateUsername, formatBlockNumber, parseBlockNumber } from "@/lib/utils";
+import { cn, getStatusBadgeColor, getStatusLabel, generateId, generateUsername, formatBlockNumber, parseBlockNumber, formatDate } from "@/lib/utils";
 
 export default function DataWargaPage() {
   const { user, hasPermission } = useAuth();
@@ -20,6 +20,7 @@ export default function DataWargaPage() {
   const [users, setUsers] = useState<User[]>(mockUsers);
 
   useEffect(() => {
+    setJoinedAt(new Date().toLocaleDateString("en-CA"));
     fetch("/api/warga")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -40,6 +41,7 @@ export default function DataWargaPage() {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<HouseStatus>("occupied");
   const [patrolGroup, setPatrolGroup] = useState<string>("unassigned");
+  const [joinedAt, setJoinedAt] = useState<string>("");
   const [alsoCreateAccount, setAlsoCreateAccount] = useState(true);
 
   const [createdAccountInfo, setCreatedAccountInfo] = useState<{
@@ -59,6 +61,7 @@ export default function DataWargaPage() {
   const [editPhone, setEditPhone] = useState("");
   const [editStatus, setEditStatus] = useState<HouseStatus>("occupied");
   const [editGroup, setEditGroup] = useState<string>("unassigned");
+  const [editJoinedAt, setEditJoinedAt] = useState<string>("2024-06-01");
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -106,6 +109,7 @@ export default function DataWargaPage() {
           phone_wa: phoneWa,
           status,
           patrol_group: patrolGroup,
+          joined_at: joinedAt,
           email,
           create_account: isKetua && alsoCreateAccount,
         }),
@@ -203,6 +207,7 @@ export default function DataWargaPage() {
     setEditPhone(house.phone_wa || "");
     setEditStatus(house.status);
     setEditGroup(house.patrol_group || "unassigned");
+    setEditJoinedAt(house.joined_at || "2024-06-01");
     setShowForm(false);
     setErrorMsg(null);
     setEditError(null);
@@ -239,6 +244,7 @@ export default function DataWargaPage() {
           phone_wa: editPhone,
           status: editStatus,
           patrol_group: editGroup,
+          joined_at: editJoinedAt,
         }),
       });
       const data = await res.json();
@@ -494,21 +500,34 @@ export default function DataWargaPage() {
                     <option value="empty">Kosong</option>
                   </select>
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="text-xs font-medium text-muted-foreground">Grup Ronda Mingguan</label>
-                  <select
-                    disabled={isSavingEdit}
-                    className="mt-1 flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
-                    value={editGroup}
-                    onChange={(e) => setEditGroup(e.target.value)}
-                  >
-                    <option value="unassigned">-- Belum Memilih Grup Ronda --</option>
-                    {PATROL_DAYS.map((day) => (
-                      <option key={day.value} value={day.value}>
-                        Grup {day.label}
-                      </option>
-                    ))}
-                  </select>
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">Grup Ronda Mingguan</label>
+                    <select
+                      disabled={isSavingEdit}
+                      className="mt-1 flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                      value={editGroup}
+                      onChange={(e) => setEditGroup(e.target.value)}
+                    >
+                      <option value="unassigned">-- Belum Memilih Grup Ronda --</option>
+                      {PATROL_DAYS.map((day) => (
+                        <option key={day.value} value={day.value}>
+                          Grup {day.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">Tanggal Bergabung Paguyuban</label>
+                    <Input
+                      type="date"
+                      required
+                      disabled={isSavingEdit}
+                      value={editJoinedAt}
+                      onChange={(e) => setEditJoinedAt(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
                 </div>
                 <div className="sm:col-span-2 flex justify-end gap-2 pt-2 border-t border-border">
                   <Button
@@ -618,7 +637,20 @@ export default function DataWargaPage() {
                   <option value="empty">Kosong</option>
                 </select>
               </div>
-              <div className={isKetua ? "" : "md:col-span-2"}>
+              <div>
+                <label className="text-xs font-medium text-muted-foreground">Tanggal Bergabung Paguyuban</label>
+                <Input
+                  type="date"
+                  required
+                  value={joinedAt}
+                  onChange={(e) => setJoinedAt(e.target.value)}
+                  className="mt-1"
+                />
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Iuran bulanan warga otomatis dimulai pada bulan &amp; tahun ini.
+                </p>
+              </div>
+              <div className={isKetua ? "" : ""}>
                 <label className="text-xs font-medium text-muted-foreground">Grup Ronda Mingguan</label>
                 <select
                   className="mt-1 flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
@@ -726,7 +758,7 @@ export default function DataWargaPage() {
                         {h.block_number} — {h.head_of_family}
                       </p>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        {h.phone_wa || "Belum ada No. WA"}
+                        {h.phone_wa || "Belum ada No. WA"} • Gabung: {h.joined_at ? formatDate(h.joined_at) : "-"}
                       </p>
                     </div>
                     <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium shrink-0", getStatusBadgeColor(h.status))}>
@@ -799,6 +831,7 @@ export default function DataWargaPage() {
                   <th className="pb-3 font-medium">Kepala Keluarga</th>
                   <th className="pb-3 font-medium">Username Akun</th>
                   <th className="pb-3 font-medium">No. WhatsApp</th>
+                  <th className="pb-3 font-medium">Bergabung</th>
                   <th className="pb-3 font-medium">Grup Ronda</th>
                   <th className="pb-3 font-medium">Status</th>
                   {isKetua && <th className="pb-3 font-medium text-right">Aksi</th>}
@@ -833,6 +866,9 @@ export default function DataWargaPage() {
                             <Phone className="w-3.5 h-3.5" /> {h.phone_wa}
                           </span>
                         ) : "-"}
+                      </td>
+                      <td className="py-3 text-xs text-muted-foreground whitespace-nowrap">
+                        {h.joined_at ? formatDate(h.joined_at) : "-"}
                       </td>
                       <td className="py-3">
                         {canManage ? (

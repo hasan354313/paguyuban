@@ -27,6 +27,7 @@ export interface House {
   status: HouseStatus;
   phone_wa?: string;
   patrol_group?: PatrolDay | null;
+  joined_at?: string;
 }
 
 export interface User {

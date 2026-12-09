@@ -16,8 +16,37 @@ export function getRecentPeriodMonths(count = 5, date = new Date()): string[] {
 }
 
 /**
+ * Menghasilkan daftar YYYY-MM dari bulan mulai (inklusif) hingga bulan akhir (inklusif),
+ * dibatasi maksimal 36 bulan agar aman.
+ */
+export function getPeriodMonthsRange(startPeriod: string, endPeriod: string): string[] {
+  if (!/^\d{4}-\d{2}$/.test(startPeriod) || !/^\d{4}-\d{2}$/.test(endPeriod)) {
+    return [];
+  }
+  if (startPeriod > endPeriod) return [];
+
+  const [sy, sm] = startPeriod.split("-").map(Number);
+  const [ey, em] = endPeriod.split("-").map(Number);
+  const result: string[] = [];
+  let y = sy;
+  let m = sm;
+  let guard = 0;
+
+  while ((y < ey || (y === ey && m <= em)) && guard < 36) {
+    result.push(`${y}-${String(m).padStart(2, "0")}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    guard += 1;
+  }
+  return result;
+}
+
+/**
  * Menyelaraskan tagihan iuran bulanan untuk seluruh rumah berstatus occupied
- * pada periode YYYY-MM yang diminta (membuat tagihan unpaid yang belum ada).
+ * pada periode YYYY-MM yang diminta, hanya mulai dari bulan warga bergabung (joined_at).
  */
 export async function syncDuesBillsForPeriods(periods: string[]): Promise<void> {
   const validPeriods = Array.from(
@@ -28,7 +57,7 @@ export async function syncDuesBillsForPeriods(periods: string[]): Promise<void> 
   const [occupiedHouses, existingBills] = await Promise.all([
     prisma.house.findMany({
       where: { status: "occupied" },
-      select: { id: true, block_number: true },
+      select: { id: true, block_number: true, joined_at: true },
     }),
     prisma.duesBill.findMany({
       where: { period_month: { in: validPeriods } },
@@ -54,6 +83,14 @@ export async function syncDuesBillsForPeriods(periods: string[]): Promise<void> 
 
   for (const period of validPeriods) {
     for (const house of occupiedHouses) {
+      const joinedMonth =
+        house.joined_at && /^\d{4}-\d{2}/.test(house.joined_at)
+          ? house.joined_at.slice(0, 7)
+          : "2024-06";
+
+      // Iuran dimulai pada bulan warga bergabung ke paguyuban
+      if (period < joinedMonth) continue;
+
       const key = `${house.id}:${period}`;
       if (!existingSet.has(key)) {
         missing.push({

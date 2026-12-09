@@ -31,7 +31,6 @@ export default function LoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,8 +74,10 @@ export default function LoginPage() {
           return;
         }
         setOtpSent(true);
-        if (data.devOtpPreview) setDevOtpHint(data.devOtpPreview);
-        setSuccessMsg(`Kode OTP telah dikirim via ${otpChannel === "whatsapp" ? "WhatsApp" : "Email"}.`);
+        setSuccessMsg(
+          data.message ||
+            `Kode OTP telah dikirim via ${otpChannel === "whatsapp" ? "WhatsApp" : "Email"}.`
+        );
       } else {
         const res = await fetch("/api/auth/reset-password", {
           method: "POST",
@@ -98,7 +99,6 @@ export default function LoginPage() {
         setOtpSent(false);
         setOtpCode("");
         setNewPassword("");
-        setDevOtpHint(null);
       }
     } catch {
       setErrorMsg("Gagal memproses permintaan reset password.");
@@ -244,11 +244,6 @@ export default function LoginPage() {
 
                 {otpSent && (
                   <div className="space-y-3 pt-2 border-t border-border">
-                    {devOtpHint && (
-                      <p className="text-xs text-muted-foreground bg-muted p-2 rounded">
-                        Mode Dev — Kode OTP: <strong className="font-mono">{devOtpHint}</strong>
-                      </p>
-                    )}
                     <div>
                       <label className="text-xs font-medium text-muted-foreground">Kode OTP (6 Digit)</label>
                       <Input

@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
-import { UserCircle, KeyRound, Receipt, QrCode, CheckCircle2 } from "lucide-react";
+import { UserCircle, KeyRound, Receipt, QrCode, CheckCircle2, AlertCircle, Eye, EyeOff } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
 import { mockDuesBills, mockHouses, mockJimpitanLogs } from "@/lib/mock-data";
+import { DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
 import { formatCurrency, formatPeriodMonth, getRoleName, getStatusBadgeColor, getStatusLabel, cn } from "@/lib/utils";
 
 export default function ProfilPage() {
@@ -16,25 +17,103 @@ export default function ProfilPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [otpInfoMsg, setOtpInfoMsg] = useState<string | null>(null);
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
   const [resetDone, setResetDone] = useState(false);
 
-  const myHouse = mockHouses.find((h) => h.id === user?.house_id);
+  const myHouse = user?.house || mockHouses.find((h) => h.id === user?.house_id);
   const myBills = mockDuesBills.filter((b) => b.house_id === user?.house_id).slice(-6).reverse();
   const myJimpitan = mockJimpitanLogs.filter((l) => l.house_id === user?.house_id);
 
-  const handleRequestOtp = () => {
-    setOtpSent(true);
+  const handleRequestOtp = async () => {
+    if (isSendingOtp) return;
+    setOtpError(null);
     setResetDone(false);
-    alert(`Kode OTP dikirim via ${channel === "whatsapp" ? "WhatsApp" : "Email"} ke ${channel === "whatsapp" ? user?.phone_wa : user?.email} (Simulasi: 654321).`);
+    setOtpInfoMsg(null);
+    setIsSendingOtp(true);
+
+    try {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "request_otp",
+          channel,
+          identifier: user?.username || user?.email,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setOtpError(data.error || "Gagal mengirim kode OTP.");
+        return;
+      }
+      setOtpSent(true);
+      setOtpInfoMsg(
+        data.message ||
+          `Kode OTP 6 digit telah dikirim via ${channel === "whatsapp" ? "WhatsApp" : "Email"} (berlaku 5 menit).`
+      );
+    } catch {
+      setOtpError("Tidak dapat terhubung ke server untuk mengirim OTP.");
+    } finally {
+      setIsSendingOtp(false);
+    }
   };
 
-  const handleResetPassword = (e: React.FormEvent) => {
+  const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!otpCode || !newPassword) return;
-    setResetDone(true);
-    setOtpSent(false);
-    setOtpCode("");
-    setNewPassword("");
+    if (isResetting) return;
+    setOtpError(null);
+
+    const cleanOtp = otpCode.replace(/\D/g, "");
+    if (cleanOtp.length !== 6) {
+      setOtpError("Kode OTP harus 6 digit angka.");
+      return;
+    }
+    if (newPassword.length < 6) {
+      setOtpError("Password baru minimal 6 karakter.");
+      return;
+    }
+    if (newPassword === DEFAULT_WARGA_PASSWORD) {
+      setOtpError(`Password baru tidak boleh sama dengan password default ("${DEFAULT_WARGA_PASSWORD}").`);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setOtpError("Konfirmasi password baru tidak cocok.");
+      return;
+    }
+
+    setIsResetting(true);
+    try {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "confirm_reset",
+          identifier: user?.username || user?.email,
+          otp: cleanOtp,
+          new_password: newPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setOtpError(data.error || "Gagal memperbarui password.");
+        return;
+      }
+      setResetDone(true);
+      setOtpSent(false);
+      setOtpCode("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setOtpInfoMsg(null);
+    } catch {
+      setOtpError("Tidak dapat terhubung ke server.");
+    } finally {
+      setIsResetting(false);
+    }
   };
 
   return (
@@ -84,13 +163,22 @@ export default function ProfilPage() {
               <KeyRound className="w-5 h-5 text-primary" />
               Reset Password Mandiri (OTP)
             </CardTitle>
-            <CardDescription>Pemulihan akun mandiri tanpa ketergantungan Admin teknis</CardDescription>
+            <CardDescription>
+              Ganti password default atau pulihkan akun secara aman dengan verifikasi OTP 6 digit
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {otpError && (
+              <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 rounded-lg p-3 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                <span>{otpError}</span>
+              </div>
+            )}
+
             {resetDone && (
-              <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 text-green-800 dark:text-green-200 rounded-lg p-3 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                Password berhasil diperbarui!
+              <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-800 dark:text-green-200 rounded-lg p-3 text-xs flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-green-600" />
+                <span>Password baru berhasil disimpan! Gunakan password baru Anda pada login berikutnya.</span>
               </div>
             )}
 
@@ -113,26 +201,76 @@ export default function ProfilPage() {
               </Button>
             </div>
 
-            <Button type="button" variant="outline" className="w-full" onClick={handleRequestOtp}>
-              Kirim Kode OTP ke {channel === "whatsapp" ? user?.phone_wa : user?.email}
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={isSendingOtp}
+              onClick={handleRequestOtp}
+            >
+              {isSendingOtp
+                ? "Mengirim Kode OTP..."
+                : `Kirim Kode OTP ke ${channel === "whatsapp" ? user?.phone_wa || "-" : user?.email || "-"}`}
             </Button>
 
             {otpSent && (
               <form onSubmit={handleResetPassword} className="space-y-3 pt-2 border-t border-border">
-                <Input
-                  required
-                  placeholder="Masukkan 6 digit OTP..."
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value)}
-                />
-                <Input
-                  type="password"
-                  required
-                  placeholder="Password baru..."
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-                <Button type="submit" className="w-full">Simpan Password Baru</Button>
+                {otpInfoMsg && (
+                  <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 p-2.5 rounded-lg border border-emerald-500/20">
+                    {otpInfoMsg}
+                  </p>
+                )}
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">Kode OTP (6 Digit)</label>
+                  <Input
+                    required
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="Masukkan 6 digit OTP..."
+                    className="mt-1 font-mono"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">
+                    Password Baru (Min. 6 karakter, bukan password default)
+                  </label>
+                  <div className="relative mt-1">
+                    <Input
+                      type={showPassword ? "text" : "password"}
+                      required
+                      minLength={6}
+                      placeholder="Masukkan password baru..."
+                      className="pr-10"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
+                      aria-label="Lihat password"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">Konfirmasi Password Baru</label>
+                  <Input
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={6}
+                    placeholder="Ulangi password baru..."
+                    className="mt-1"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                  />
+                </div>
+                <Button type="submit" className="w-full" disabled={isResetting}>
+                  {isResetting ? "Menyimpan..." : "Simpan Password Baru"}
+                </Button>
               </form>
             )}
           </CardContent>

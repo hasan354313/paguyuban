@@ -92,6 +92,9 @@ export default function IuranWargaPage() {
     if (selectedPeriod !== "all" && b.period_month !== selectedPeriod) return false;
     if (statusFilter !== "all" && b.status !== statusFilter) return false;
     const house = b.house || housesList.find((h) => h.id === b.house_id);
+    if (house?.joined_at && b.status === "unpaid" && b.period_month < house.joined_at.slice(0, 7)) {
+      return false;
+    }
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       return (

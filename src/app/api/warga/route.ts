@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
 import { DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
 import { generateUsername, makeHouseId, makeUserId, makeDuesId, generateQrToken, formatBlockNumber } from "@/lib/utils";
-import { getCurrentPeriodMonth } from "@/lib/dues-sync";
+import { getCurrentPeriodMonth, getPeriodMonthsRange } from "@/lib/dues-sync";
 import { syncHousePatrolSchedules } from "@/lib/patrol-sync";
 import { type HouseStatus, type PatrolDay } from "@/lib/types";
 
@@ -41,6 +41,7 @@ export async function POST(req: Request) {
       phone_wa,
       status,
       patrol_group,
+      joined_at,
       email,
       create_account,
     } = body;
@@ -54,6 +55,10 @@ export async function POST(req: Request) {
         ? formatBlockNumber(String(blok), String(house_number))
         : String(block_number || "").trim().toUpperCase();
     const cleanName = String(head_of_family || "").trim();
+    const cleanJoinedAt =
+      joined_at && /^\d{4}-\d{2}-\d{2}$/.test(String(joined_at).trim())
+        ? String(joined_at).trim()
+        : new Date().toLocaleDateString("en-CA");
 
     if (!cleanBlock || !cleanName) {
       return NextResponse.json({ error: "Blok, No. Rumah (angka), dan nama kepala keluarga wajib diisi" }, { status: 400 });
@@ -80,24 +85,30 @@ export async function POST(req: Request) {
           phone_wa: phone_wa ? String(phone_wa).trim() : null,
           status: (status as HouseStatus) || "occupied",
           patrol_group: patrol_group && patrol_group !== "unassigned" ? (patrol_group as PatrolDay) : null,
+          joined_at: cleanJoinedAt,
           qr_token: qrToken,
         },
       });
 
-      // Buat tagihan bulan berjalan otomatis jika rumah dihuni
+      // Buat tagihan iuran otomatis mulai dari bulan bergabung hingga bulan berjalan jika rumah dihuni
       if (newHouse.status === "occupied") {
+        const joinedMonth = cleanJoinedAt.slice(0, 7);
         const currentPeriod = getCurrentPeriodMonth();
-        await tx.duesBill.create({
-          data: {
-            id: makeDuesId(cleanBlock, currentPeriod),
-            house_id: newHouse.id,
-            period_month: currentPeriod,
-            amount: 50000,
-            kas_amount: 10000,
-            cleanliness_amount: 40000,
-            status: "unpaid",
-          },
-        });
+        const periodsToCreate = getPeriodMonthsRange(joinedMonth, currentPeriod);
+        if (periodsToCreate.length > 0) {
+          await tx.duesBill.createMany({
+            data: periodsToCreate.map((period) => ({
+              id: makeDuesId(cleanBlock, period),
+              house_id: newHouse.id,
+              period_month: period,
+              amount: 50000,
+              kas_amount: 10000,
+              cleanliness_amount: 40000,
+              status: "unpaid" as const,
+            })),
+            skipDuplicates: true,
+          });
+        }
       }
 
       let createdUser = null;
@@ -240,6 +251,10 @@ export async function PATCH(req: Request) {
         body.patrol_group && body.patrol_group !== "unassigned"
           ? (body.patrol_group as PatrolDay)
           : null;
+      const nextJoinedAt =
+        body.joined_at && /^\d{4}-\d{2}-\d{2}$/.test(String(body.joined_at).trim())
+          ? String(body.joined_at).trim()
+          : existingHouse.joined_at || "2024-06-01";
 
       if (!cleanBlock || !cleanName) {
         return NextResponse.json({ error: "Blok, No. Rumah (angka), dan nama kepala keluarga wajib diisi" }, { status: 400 });
@@ -272,8 +287,36 @@ export async function PATCH(req: Request) {
             phone_wa: cleanPhone,
             status: newStatus,
             patrol_group: newGroup,
+            joined_at: nextJoinedAt,
           },
         });
+
+        // Sinkronkan tagihan iuran berdasarkan tanggal bergabung
+        const joinedMonth = nextJoinedAt.slice(0, 7);
+        await tx.duesBill.deleteMany({
+          where: {
+            house_id: h.id,
+            status: "unpaid",
+            period_month: { lt: joinedMonth },
+          },
+        });
+        if (h.status === "occupied") {
+          const periodsToSync = getPeriodMonthsRange(joinedMonth, getCurrentPeriodMonth());
+          if (periodsToSync.length > 0) {
+            await tx.duesBill.createMany({
+              data: periodsToSync.map((period) => ({
+                id: makeDuesId(cleanBlock, period),
+                house_id: h.id,
+                period_month: period,
+                amount: 50000,
+                kas_amount: 10000,
+                cleanliness_amount: 40000,
+                status: "unpaid" as const,
+              })),
+              skipDuplicates: true,
+            });
+          }
+        }
 
         await syncHousePatrolSchedules(tx, {
           houseId: h.id,
