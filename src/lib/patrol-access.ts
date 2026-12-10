@@ -74,9 +74,11 @@ export function getNextPatrolDateForGroup(group: PatrolDay, now: Date = new Date
   return `${yyyy}-${mm}-${dd}`;
 }
 
+export const UNLIMITED_SCAN_USERNAMES = ["admin.scan"];
+
 /**
  * Mengecek apakah user adalah anggota ronda malam ini dan berada pada jam ronda aktif (19:00 - 05:00).
- * Menggunakan data houses & schedules terbaru dari database bila tersedia.
+ * Akun khusus pada UNLIMITED_SCAN_USERNAMES memiliki akses scan 24 jam tanpa batas jadwal.
  */
 export function checkPatrolScanAccess(
   user: User | null,
@@ -86,6 +88,8 @@ export function checkPatrolScanAccess(
   const { isWithinPatrolHours, activePatrolDay, activePatrolLabel, sessionDateStr } =
     getActiveSessionInfo(now);
 
+  const isUnlimitedUser = !!user && UNLIMITED_SCAN_USERNAMES.includes(user.username.toLowerCase());
+
   const housesList = options?.houses?.length ? options.houses : mockHouses;
   const schedulesList = options?.schedules?.length ? options.schedules : mockPatrolSchedules;
 
@@ -93,7 +97,9 @@ export function checkPatrolScanAccess(
     ? housesList.find((h) => h.id === user.house_id) || user.house
     : undefined;
   const userPatrolDay = userHouse?.patrol_group ?? null;
-  const userPatrolLabel = userPatrolDay
+  const userPatrolLabel = isUnlimitedUser
+    ? "Akses Penuh (24 Jam / Semua Hari)"
+    : userPatrolDay
     ? PATROL_DAYS.find((d) => d.value === userPatrolDay)?.label || userPatrolDay
     : "Belum Memilih Grup Ronda";
 
@@ -103,12 +109,13 @@ export function checkPatrolScanAccess(
       )
     : false;
 
-  const isMemberTonight = !!user && (userPatrolDay === activePatrolDay || isScheduledByDate);
+  const isMemberTonight = isUnlimitedUser || (!!user && (userPatrolDay === activePatrolDay || isScheduledByDate));
+  const effectiveWithinHours = isUnlimitedUser || isWithinPatrolHours;
 
   let reason: PatrolAccessCheck["reason"] = "ok";
   if (!isMemberTonight) {
     reason = "not_scheduled_tonight";
-  } else if (!isWithinPatrolHours) {
+  } else if (!effectiveWithinHours) {
     reason = "outside_patrol_hours";
   }
 
@@ -125,7 +132,7 @@ export function checkPatrolScanAccess(
   });
 
   return {
-    allowed: isMemberTonight && isWithinPatrolHours,
+    allowed: isMemberTonight && effectiveWithinHours,
     reason,
     currentTimeFormatted,
     currentDateFormatted,
@@ -134,7 +141,7 @@ export function checkPatrolScanAccess(
     activePatrolLabel,
     userPatrolDay,
     userPatrolLabel,
-    isWithinPatrolHours,
+    isWithinPatrolHours: effectiveWithinHours,
     isMemberTonight,
   };
 }

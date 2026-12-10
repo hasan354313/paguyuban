@@ -10,6 +10,11 @@ import { type HouseStatus, type PatrolDay } from "@/lib/types";
 
 export async function GET() {
   try {
+    const actor = await getCurrentUser();
+    if (!actor) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const [houses, users] = await Promise.all([
       prisma.house.findMany({ orderBy: { block_number: "asc" } }),
       prisma.user.findMany({ orderBy: { created_at: "desc" }, include: { house: true } }),

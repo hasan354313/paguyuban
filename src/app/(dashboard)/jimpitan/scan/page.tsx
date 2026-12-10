@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import jsQR from "jsqr";
 import {
-  Camera, CheckCircle2, Lock, AlertCircle, QrCode, Users, ArrowLeft, ClipboardCheck, ShieldAlert, Clock
+  Camera, CheckCircle2, Lock, AlertCircle, QrCode, Users, ArrowLeft, ClipboardCheck, ShieldAlert, Clock, RefreshCw, VideoOff, X
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,29 @@ export default function JimpitanScanPage() {
   const [patrolDay, setPatrolDay] = useState<PatrolDay>("senin");
   const [attendanceDraft, setAttendanceDraft] = useState<Record<string, MemberAttendanceDraft>>({});
 
+  // Live Camera QR Scanner
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const lastScannedRef = useRef<{ token: string; time: number }>({ token: "", time: 0 });
+  const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
+  const [cameraState, setCameraState] = useState<"connecting" | "active" | "error">("connecting");
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraRetryKey, setCameraRetryKey] = useState(0);
+  const [detectedQrText, setDetectedQrText] = useState<string | null>(null);
+  const [scanModalHouse, setScanModalHouse] = useState<House | null>(null);
+  const isPopupOpenRef = useRef(false);
+
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
   useEffect(() => {
     const updateClock = () => {
       const current = new Date();
@@ -67,12 +91,135 @@ export default function JimpitanScanPage() {
   const access = now
     ? checkPatrolScanAccess(user, now, { houses: housesList, schedules: schedulesList })
     : null;
+  const isScanAllowed = Boolean(access?.allowed);
 
   useEffect(() => {
     if (access?.activePatrolDay) {
       setPatrolDay(access.activePatrolDay);
     }
   }, [access?.activePatrolDay]);
+
+  // Otomatis hubungkan kamera device saat menu scan terbuka & akses diizinkan
+  useEffect(() => {
+    if (!isScanAllowed || step !== "scanning") {
+      stopCamera();
+      return;
+    }
+
+    let cancelled = false;
+    let rafId = 0;
+    let lastScanAt = 0;
+
+    const startCamera = async () => {
+      stopCamera();
+      setCameraState("connecting");
+      setCameraError(null);
+
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        setCameraState("error");
+        setCameraError("Browser atau konteks koneksi saat ini tidak mendukung akses kamera (gunakan HTTPS atau localhost).");
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode } },
+          audio: false,
+        });
+
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        streamRef.current = stream;
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = stream;
+          await video.play().catch(() => {});
+        }
+        setCameraState("active");
+
+        const scanLoop = (ts: number) => {
+          if (cancelled) return;
+          if (!isPopupOpenRef.current && ts - lastScanAt >= 180) {
+            lastScanAt = ts;
+            const vid = videoRef.current;
+            const cvs = canvasRef.current;
+            if (vid && cvs && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+              cvs.width = vid.videoWidth;
+              cvs.height = vid.videoHeight;
+              const ctx = cvs.getContext("2d", { willReadFrequently: true });
+              if (ctx) {
+                ctx.drawImage(vid, 0, 0, cvs.width, cvs.height);
+                const imgData = ctx.getImageData(0, 0, cvs.width, cvs.height);
+                const code = jsQR(imgData.data, imgData.width, imgData.height, {
+                  inversionAttempts: "dontInvert",
+                });
+                if (code?.data) {
+                  const raw = code.data.trim();
+                  const nowMs = Date.now();
+                  if (
+                    raw !== lastScannedRef.current.token ||
+                    nowMs - lastScannedRef.current.time > 2500
+                  ) {
+                    lastScannedRef.current = { token: raw, time: nowMs };
+                    setDetectedQrText(raw);
+                    const matched = housesList.find(
+                      (h) =>
+                        h.qr_token.toLowerCase() === raw.toLowerCase() ||
+                        h.block_number.toLowerCase() === raw.toLowerCase() ||
+                        h.id.toLowerCase() === raw.toLowerCase()
+                    );
+                    if (matched && matched.status === "occupied") {
+                      setSelectedHouseId(matched.id);
+                      setIsEmptyBox(false);
+                      setIsCustom(false);
+                      setCustomNominal("");
+                      setFeedback(null);
+                      isPopupOpenRef.current = true;
+                      setScanModalHouse(matched);
+                    } else if (matched) {
+                      setFeedback({
+                        type: "error",
+                        msg: `Rumah Blok ${matched.block_number} berstatus kosong/belum berpenghuni.`,
+                      });
+                    } else {
+                      setFeedback({
+                        type: "error",
+                        msg: `QR "${raw}" tidak terdaftar pada data rumah.`,
+                      });
+                    }
+                  }
+                }
+              }
+            }
+          }
+          rafId = requestAnimationFrame(scanLoop);
+        };
+
+        rafId = requestAnimationFrame(scanLoop);
+      } catch (err) {
+        if (cancelled) return;
+        setCameraState("error");
+        const message =
+          err instanceof Error && err.name === "NotAllowedError"
+            ? "Izin kamera ditolak oleh browser. Izinkan akses kamera lalu klik Hubungkan Ulang."
+            : err instanceof Error && err.name === "NotFoundError"
+            ? "Kamera tidak ditemukan pada perangkat ini. Anda tetap dapat memilih rumah secara manual di bawah."
+            : "Tidak dapat mengakses kamera perangkat. Pastikan kamera tidak dipakai aplikasi lain.";
+        setCameraError(message);
+      }
+    };
+
+    startCamera();
+
+    return () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      stopCamera();
+    };
+  }, [isScanAllowed, step, facingMode, cameraRetryKey, housesList, stopCamera]);
 
   if (!now || !access) {
     return (
@@ -168,20 +315,38 @@ export default function JimpitanScanPage() {
     }));
   };
 
+  const closeScanPopup = () => {
+    isPopupOpenRef.current = false;
+    setScanModalHouse(null);
+    lastScannedRef.current = { token: "", time: 0 };
+  };
+
+  const openManualPopup = () => {
+    const house = occupiedHouses.find((h) => h.id === selectedHouseId);
+    if (!house) return;
+    setIsEmptyBox(false);
+    setIsCustom(false);
+    setCustomNominal("");
+    setFeedback(null);
+    isPopupOpenRef.current = true;
+    setScanModalHouse(house);
+  };
+
   const handleSaveScan = () => {
     if (step !== "scanning") return;
 
+    const targetHouse = scanModalHouse || occupiedHouses.find((h) => h.id === selectedHouseId);
+    if (!targetHouse) return;
+
     // Anti-duplikasi harian
-    if (alreadyScannedIds.has(selectedHouseId)) {
+    if (alreadyScannedIds.has(targetHouse.id)) {
       setFeedback({
         type: "error",
         msg: "Rumah ini sudah di-scan pada malam ini! Anti-duplikasi aktif.",
       });
+      closeScanPopup();
       return;
     }
-
-    const house = occupiedHouses.find((h) => h.id === selectedHouseId);
-    if (!house) return;
 
     const finalAmount = isEmptyBox
       ? 0
@@ -195,9 +360,9 @@ export default function JimpitanScanPage() {
     }
 
     const entry: ScannedEntry = {
-      houseId: house.id,
-      blockNumber: house.block_number,
-      headOfFamily: house.head_of_family,
+      houseId: targetHouse.id,
+      blockNumber: targetHouse.block_number,
+      headOfFamily: targetHouse.head_of_family,
       amount: finalAmount,
       isEmpty: isEmptyBox,
       scannedAt: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
@@ -206,13 +371,14 @@ export default function JimpitanScanPage() {
     setScannedList((prev) => [entry, ...prev]);
     setFeedback({
       type: "success",
-      msg: `Berhasil mencatat ${house.block_number}: ${isEmptyBox ? "Kosong" : formatCurrency(finalAmount)}`,
+      msg: `Berhasil mencatat ${targetHouse.block_number}: ${isEmptyBox ? "Kosong" : formatCurrency(finalAmount)}. Silakan scan QR rumah berikutnya.`,
     });
 
-    const nextHouse = occupiedHouses.find((h) => h.id !== house.id && !alreadyScannedIds.has(h.id));
+    const nextHouse = occupiedHouses.find((h) => h.id !== targetHouse.id && !alreadyScannedIds.has(h.id));
     if (nextHouse) setSelectedHouseId(nextHouse.id);
     setIsEmptyBox(false);
     setCustomNominal("");
+    closeScanPopup();
   };
 
   const handleOpenClosing = () => {
@@ -509,87 +675,91 @@ export default function JimpitanScanPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
-          {/* Mock Camera Viewfinder */}
-          <div className="relative bg-slate-900 rounded-xl h-48 flex flex-col items-center justify-center text-white overflow-hidden">
-            <div className="w-32 h-32 border-2 border-dashed border-blue-400 rounded-xl flex items-center justify-center">
-              <QrCode className="w-16 h-16 text-blue-400/70" />
-            </div>
-            <p className="text-xs text-slate-300 mt-3">Siap memindai QR Rumah...</p>
-          </div>
-
-          {/* Target House Selector */}
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">Rumah Terdeteksi (Simulasi QR)</label>
-            <select
-              className="mt-1 flex h-11 w-full rounded-lg border border-input bg-background px-3 text-sm font-medium"
-              value={selectedHouseId}
-              onChange={(e) => setSelectedHouseId(e.target.value)}
-            >
-              {occupiedHouses.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.block_number} - {h.head_of_family} {alreadyScannedIds.has(h.id) ? "✓ (Sudah Scan)" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Quick Nominal */}
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">Pilih Nominal Jimpitan</label>
-            <div className="grid grid-cols-3 gap-2 mt-1.5">
-              {JIMPITAN_NOMINALS.map((nom) => (
-                <Button
-                  key={nom}
-                  type="button"
-                  variant={!isCustom && !isEmptyBox && selectedNominal === nom ? "default" : "outline"}
-                  onClick={() => {
-                    setSelectedNominal(nom);
-                    setIsCustom(false);
-                    setIsEmptyBox(false);
-                  }}
-                >
-                  {formatCurrency(nom)}
-                </Button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 mt-2">
-              <Button
-                type="button"
-                variant={isCustom && !isEmptyBox ? "default" : "outline"}
-                onClick={() => {
-                  setIsCustom(true);
-                  setIsEmptyBox(false);
-                }}
-              >
-                Nominal Custom
-              </Button>
-              <Button
-                type="button"
-                variant={isEmptyBox ? "destructive" : "outline"}
-                onClick={() => {
-                  setIsEmptyBox(true);
-                  setIsCustom(false);
-                }}
-              >
-                Kosong / Tidak Ada
-              </Button>
-            </div>
-
-            {isCustom && !isEmptyBox && (
-              <Input
-                type="number"
-                placeholder="Masukkan nominal (Rp)"
-                className="mt-2"
-                value={customNominal}
-                onChange={(e) => setCustomNominal(e.target.value)}
+          {/* Live Device Camera Viewfinder */}
+          <div className="space-y-2">
+            <div className="relative bg-slate-950 rounded-xl h-72 sm:h-80 flex flex-col items-center justify-center text-white overflow-hidden border border-border">
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                autoPlay
+                className={cn(
+                  "w-full h-full object-cover",
+                  cameraState === "active" ? "block" : "hidden"
+                )}
               />
-            )}
+              <canvas ref={canvasRef} className="hidden" />
+
+              {cameraState === "active" && (
+                <>
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <div className="w-40 h-40 border-2 border-dashed border-emerald-400 rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
+                  </div>
+                  <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 bg-black/60 backdrop-blur-sm px-3 py-1.5 rounded-lg text-xs">
+                    <span className="text-emerald-300 font-medium truncate">
+                      {detectedQrText ? `QR terakhir: ${detectedQrText}` : "Kamera aktif • Arahkan ke QR Rumah"}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-7 px-2 text-xs shrink-0"
+                      onClick={() => setFacingMode((prev) => (prev === "environment" ? "user" : "environment"))}
+                    >
+                      <RefreshCw className="w-3 h-3" /> Ganti Kamera
+                    </Button>
+                  </div>
+                </>
+              )}
+
+              {cameraState === "connecting" && (
+                <div className="flex flex-col items-center justify-center p-4 text-center">
+                  <div className="w-28 h-28 border-2 border-dashed border-blue-400 rounded-xl flex items-center justify-center animate-pulse">
+                    <QrCode className="w-12 h-12 text-blue-400/80" />
+                  </div>
+                  <p className="text-xs text-slate-300 mt-3">Menghubungkan ke kamera perangkat...</p>
+                </div>
+              )}
+
+              {cameraState === "error" && (
+                <div className="flex flex-col items-center justify-center p-4 text-center space-y-2.5 max-w-sm">
+                  <VideoOff className="w-10 h-10 text-amber-400" />
+                  <p className="text-xs text-slate-200">{cameraError}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setCameraRetryKey((k) => k + 1)}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Hubungkan Ulang Kamera
+                  </Button>
+                </div>
+              )}
+            </div>
           </div>
 
-          <Button className="w-full h-12 text-base" onClick={handleSaveScan}>
-            Simpan Scan Jimpitan
-          </Button>
+          {/* Fallback Manual / Simulasi jika kamera tidak dipakai */}
+          <div className="pt-2 border-t border-border">
+            <label className="text-xs font-medium text-muted-foreground">
+              Pilih Rumah Manual (Cadangan / Simulasi)
+            </label>
+            <div className="mt-1.5 flex flex-col sm:flex-row gap-2">
+              <select
+                className="flex h-10 flex-1 rounded-lg border border-input bg-background px-3 text-sm font-medium"
+                value={selectedHouseId}
+                onChange={(e) => setSelectedHouseId(e.target.value)}
+              >
+                {occupiedHouses.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.block_number} - {h.head_of_family} {alreadyScannedIds.has(h.id) ? "✓ (Sudah Scan)" : ""}
+                  </option>
+                ))}
+              </select>
+              <Button type="button" variant="outline" className="h-10 shrink-0" onClick={openManualPopup}>
+                Input Nominal
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -629,6 +799,141 @@ export default function JimpitanScanPage() {
           )}
         </CardContent>
       </Card>
+      {/* Popup Hasil Scan QR & Input Nominal */}
+      {scanModalHouse && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="scan-popup-title"
+        >
+          <Card className="w-full max-w-md shadow-2xl border-primary/40 animate-in fade-in zoom-in-95 duration-150">
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 mb-2">
+                    <QrCode className="w-3.5 h-3.5" /> Hasil Scan QR Terbaca
+                  </span>
+                  <CardTitle id="scan-popup-title" className="text-xl">
+                    Blok {scanModalHouse.block_number}
+                  </CardTitle>
+                  <CardDescription className="text-sm font-medium text-foreground mt-0.5">
+                    {scanModalHouse.head_of_family}
+                  </CardDescription>
+                  <p className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                    Kode QR: {scanModalHouse.qr_token}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 w-8 p-0"
+                  onClick={closeScanPopup}
+                  aria-label="Tutup popup"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+              {alreadyScannedIds.has(scanModalHouse.id) ? (
+                <div className="space-y-3">
+                  <div className="rounded-xl p-3.5 bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-sm flex items-start gap-2.5">
+                    <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold">Rumah ini sudah di-scan malam ini</p>
+                      <p className="text-xs opacity-90 mt-0.5">
+                        Anti-duplikasi aktif. Silakan lanjut memindai QR rumah berikutnya.
+                      </p>
+                    </div>
+                  </div>
+                  <Button type="button" className="w-full h-11" onClick={closeScanPopup}>
+                    Lanjut Scan QR Berikutnya
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Masukkan Nominal Jimpitan
+                    </label>
+                    <div className="grid grid-cols-3 gap-2 mt-1.5">
+                      {JIMPITAN_NOMINALS.map((nom) => (
+                        <Button
+                          key={nom}
+                          type="button"
+                          variant={!isCustom && !isEmptyBox && selectedNominal === nom ? "default" : "outline"}
+                          onClick={() => {
+                            setSelectedNominal(nom);
+                            setIsCustom(false);
+                            setIsEmptyBox(false);
+                          }}
+                        >
+                          {formatCurrency(nom)}
+                        </Button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 mt-2">
+                      <Button
+                        type="button"
+                        variant={isCustom && !isEmptyBox ? "default" : "outline"}
+                        onClick={() => {
+                          setIsCustom(true);
+                          setIsEmptyBox(false);
+                        }}
+                      >
+                        Nominal Custom
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={isEmptyBox ? "destructive" : "outline"}
+                        onClick={() => {
+                          setIsEmptyBox(true);
+                          setIsCustom(false);
+                        }}
+                      >
+                        Kosong / Tidak Ada
+                      </Button>
+                    </div>
+
+                    {isCustom && !isEmptyBox && (
+                      <Input
+                        type="number"
+                        autoFocus
+                        placeholder="Masukkan nominal (Rp)"
+                        className="mt-2 h-11"
+                        value={customNominal}
+                        onChange={(e) => setCustomNominal(e.target.value)}
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="sm:w-1/3 h-11"
+                      onClick={closeScanPopup}
+                    >
+                      Scan Ulang
+                    </Button>
+                    <Button
+                      type="button"
+                      className="sm:flex-1 h-11 text-sm font-semibold"
+                      onClick={handleSaveScan}
+                    >
+                      Simpan & Lanjut Scan QR Berikutnya
+                    </Button>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

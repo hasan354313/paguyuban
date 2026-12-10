@@ -29,7 +29,7 @@ export const ROLE_QUOTAS: Record<Exclude<UserRole, 'warga'>, number> = {
 };
 
 // Quick nominal options for jimpitan
-export const JIMPITAN_NOMINALS = [1000, 2000, 5000];
+export const JIMPITAN_NOMINALS = [500, 1000, 2000];
 
 // Block letter options A-Z
 export const BLOCK_LETTERS: string[] = Array.from({ length: 26 }, (_, i) =>

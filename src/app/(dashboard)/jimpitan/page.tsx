@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { QrCode, ScanLine, Calendar, Printer, CheckCircle, Clock, Lock, X, FileText, Users } from "lucide-react";
+import { QrCode, ScanLine, Calendar, Printer, CheckCircle, Clock, Lock, X, FileText, Users, Pencil, AlertCircle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { DocumentHeader } from "@/components/brand-logo";
 import { useAuth } from "@/contexts/auth-context";
 import { mockJimpitanSessions, mockUsers, mockJimpitanLogs, mockHouses, mockPatrolSchedules } from "@/lib/mock-data";
@@ -18,6 +19,7 @@ export default function JimpitanRekapPage() {
   const { user, hasPermission } = useAuth();
   const canVerify = hasPermission("jimpitan", "verify");
   const canGenerateQR = hasPermission("jimpitan", "generate_qr");
+  const isBendahara = user?.role === "bendahara";
 
   const [sessions, setSessions] = useState<JimpitanSession[]>(mockJimpitanSessions);
   const [logsList, setLogsList] = useState<JimpitanLog[]>(mockJimpitanLogs);
@@ -28,6 +30,12 @@ export default function JimpitanRekapPage() {
   const [selectedSessionId, setSelectedSessionId] = useState<string>("js-1");
   const [detailSessionId, setDetailSessionId] = useState<string | null>(null);
   const [now, setNow] = useState<Date | null>(null);
+  const [editSession, setEditSession] = useState<JimpitanSession | null>(null);
+  const [editAmount, setEditAmount] = useState<string>("");
+  const [editNotes, setEditNotes] = useState<string>("");
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setNow(new Date());
@@ -91,6 +99,57 @@ export default function JimpitanRekapPage() {
           : s
       )
     );
+  };
+
+  const openEditSessionModal = (session: JimpitanSession) => {
+    setEditSession(session);
+    setEditAmount(String(session.total_amount));
+    setEditNotes("");
+    setEditError(null);
+  };
+
+  const handleSaveEditAmount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editSession || isSavingEdit) return;
+    setEditError(null);
+    const cleanDigits = editAmount.replace(/\D/g, "");
+    const parsed = cleanDigits === "" ? NaN : parseInt(cleanDigits, 10);
+    if (!Number.isInteger(parsed) || parsed < 0) {
+      setEditError("Masukkan nominal uang fisik yang valid (angka bulat >= 0).");
+      return;
+    }
+
+    setIsSavingEdit(true);
+    try {
+      const res = await fetch("/api/jimpitan", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_amount",
+          session_id: editSession.id,
+          total_amount: parsed,
+          notes: editNotes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error || "Gagal memperbarui nominal jimpitan.");
+        return;
+      }
+      if (data.session) {
+        setSessions((prev) => prev.map((s) => (s.id === editSession.id ? data.session : s)));
+      }
+      setActionMsg(
+        `Nominal setoran ${formatDate(editSession.patrol_date)} diperbarui menjadi ${formatCurrency(parsed)}${
+          editSession.status === "verified" ? " (Buku Kas Umum ikut tersinkron)" : ""
+        }.`
+      );
+      setEditSession(null);
+    } catch {
+      setEditError("Tidak dapat terhubung ke server.");
+    } finally {
+      setIsSavingEdit(false);
+    }
   };
 
   const totalVerified = sessions
@@ -167,6 +226,19 @@ export default function JimpitanRekapPage() {
         </div>
       </div>
 
+      {actionMsg && (
+        <div className="rounded-xl p-3.5 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-800 dark:text-green-200 text-sm flex items-center justify-between gap-2 print:hidden">
+          <span className="font-medium">{actionMsg}</span>
+          <button
+            type="button"
+            onClick={() => setActionMsg(null)}
+            className="text-xs opacity-70 hover:opacity-100"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
       {/* Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card>
@@ -227,10 +299,15 @@ export default function JimpitanRekapPage() {
                     Verif: {getUserName(s.verified_by)}
                   </span>
                 </div>
-                <div className="flex gap-2 pt-1">
+                <div className="flex flex-wrap gap-2 pt-1">
                   {s.status === "waiting_handover" && canVerify && (
                     <Button size="sm" variant="success" className="flex-1" onClick={() => handleVerifyHandover(s.id)}>
                       Verifikasi Terima
+                    </Button>
+                  )}
+                  {isBendahara && (
+                    <Button size="sm" variant="outline" onClick={() => openEditSessionModal(s)}>
+                      <Pencil className="w-3.5 h-3.5" /> Edit
                     </Button>
                   )}
                   <Button
@@ -278,6 +355,11 @@ export default function JimpitanRekapPage() {
                       {s.status === "waiting_handover" && canVerify && (
                         <Button size="sm" variant="success" onClick={() => handleVerifyHandover(s.id)}>
                           Verifikasi Terima
+                        </Button>
+                      )}
+                      {isBendahara && (
+                        <Button size="sm" variant="outline" onClick={() => openEditSessionModal(s)}>
+                          <Pencil className="w-3.5 h-3.5" /> Edit
                         </Button>
                       )}
                       <Button
@@ -511,6 +593,20 @@ export default function JimpitanRekapPage() {
                     Verifikasi Terima
                   </Button>
                 )}
+                {isBendahara && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      const target = detailSession;
+                      setDetailSessionId(null);
+                      openEditSessionModal(target);
+                    }}
+                  >
+                    <Pencil className="w-4 h-4" />
+                    Edit Nominal Fisik
+                  </Button>
+                )}
                 <Button type="button" variant="outline" onClick={() => window.print()}>
                   <Printer className="w-4 h-4" />
                   Cetak Laporan
@@ -519,6 +615,107 @@ export default function JimpitanRekapPage() {
                   Tutup
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+      {/* Popup Edit Nominal Fisik Jimpitan (Khusus Bendahara) */}
+      {editSession && isBendahara && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-jimpitan-title"
+        >
+          <Card className="w-full max-w-md shadow-2xl border-primary/40">
+            <CardHeader className="pb-3 flex flex-row items-start justify-between gap-2">
+              <div>
+                <CardTitle id="edit-jimpitan-title" className="text-lg">
+                  Edit Nominal Uang Fisik Jimpitan
+                </CardTitle>
+                <CardDescription>
+                  Sesuaikan nominal laporan agar sinkron dengan uang fisik yang diterima Bendahara
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0"
+                onClick={() => setEditSession(null)}
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSaveEditAmount} className="space-y-4">
+                <div className="rounded-xl bg-muted/50 border border-border p-3 space-y-1 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Tanggal Ronda</span>
+                    <span className="font-semibold text-foreground">{formatDate(editSession.patrol_date)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Petugas Penutup</span>
+                    <span className="font-medium text-foreground">{getUserName(editSession.closed_by)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Nominal Dilaporkan</span>
+                    <span className="font-bold text-green-600">{formatCurrency(editSession.total_amount)}</span>
+                  </div>
+                </div>
+
+                {editSession.status === "verified" && (
+                  <div className="rounded-lg bg-amber-500/10 border border-amber-500/25 p-2.5 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      Sesi ini sudah terverifikasi. Mengubah nominal akan otomatis menyinkronkan jumlah pemasukan di Buku Kas Umum.
+                    </span>
+                  </div>
+                )}
+
+                {editError && (
+                  <div className="rounded-lg bg-red-500/10 border border-red-500/25 p-2.5 text-xs text-red-600 dark:text-red-400">
+                    {editError}
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">
+                    Nominal Uang Fisik Sebenarnya (Rp)
+                  </label>
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    className="mt-1 font-mono text-base"
+                    placeholder="Contoh: 7500"
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value.replace(/\D/g, ""))}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">
+                    Catatan Penyesuaian (Opsional)
+                  </label>
+                  <Input
+                    type="text"
+                    className="mt-1"
+                    placeholder="Contoh: Uang fisik diterima Rp 7.000 (selisih Rp 500)"
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="outline" onClick={() => setEditSession(null)}>
+                    Batal
+                  </Button>
+                  <Button type="submit" disabled={isSavingEdit}>
+                    {isSavingEdit ? "Menyimpan..." : "Simpan Perubahan"}
+                  </Button>
+                </div>
+              </form>
             </CardContent>
           </Card>
         </div>

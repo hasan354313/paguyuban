@@ -116,6 +116,8 @@ export async function GET() {
         iuran_belum_bulan_ini: iuranBelum,
         pending_approvals: pendingCount,
       },
+      chartYear: currentYear,
+      currentPeriod,
       chartData,
       recentTransactions: recentTxns,
       announcements,

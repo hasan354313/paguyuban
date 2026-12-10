@@ -35,9 +35,12 @@ export default function DashboardPage() {
   const [apiMyOverdueLoans, setApiMyOverdueLoans] = useState<InventoryLoan[] | null>(null);
   const [apiOverdueLoans, setApiOverdueLoans] = useState<InventoryLoan[] | null>(null);
   const [todayStr, setTodayStr] = useState<string | null>(null);
+  const [chartYear, setChartYear] = useState<number | null>(null);
 
   useEffect(() => {
-    setTodayStr(new Date().toLocaleDateString("en-CA"));
+    const localNow = new Date();
+    setTodayStr(localNow.toLocaleDateString("en-CA"));
+    setChartYear(localNow.getFullYear());
     fetch("/api/dashboard", {
       headers: user?.id ? { "x-user-id": user.id } : undefined,
     })
@@ -45,6 +48,7 @@ export default function DashboardPage() {
       .then((data) => {
         if (!data?.summary) return;
         setSummary(data.summary);
+        if (typeof data.chartYear === "number") setChartYear(data.chartYear);
         if (data.chartData) setChartData(data.chartData);
         if (data.recentTransactions) setRecentTransactions(data.recentTransactions);
         if (data.announcements) setAnnouncements(data.announcements);
@@ -481,7 +485,9 @@ export default function DashboardPage() {
         {/* Bar Chart - Arus Kas */}
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle className="text-base">Grafik Arus Kas 2024</CardTitle>
+            <CardTitle className="text-base">
+              Grafik Arus Kas {chartYear ?? ""}
+            </CardTitle>
             <CardDescription>Perbandingan pemasukan vs pengeluaran bulanan</CardDescription>
           </CardHeader>
           <CardContent>

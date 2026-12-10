@@ -140,15 +140,118 @@ export async function POST(req: Request) {
   }
 }
 
-// Verifikasi Setoran Jimpitan oleh Bendahara -> otomatis masuk ke Buku Kas Umum
+// Verifikasi Setoran Jimpitan & Edit Nominal Fisik oleh Bendahara -> otomatis sinkron ke Buku Kas Umum
 export async function PATCH(req: Request) {
   try {
     const actor = await getCurrentUser();
-    if (!actor || !["ketua", "bendahara"].includes(actor.role)) {
+    if (!actor) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await req.json();
+
+    // Action 1: Edit nominal uang fisik jimpitan (Khusus Bendahara)
+    if (body.action === "update_amount") {
+      if (actor.role !== "bendahara") {
+        return NextResponse.json(
+          { error: "Hanya Bendahara yang berhak mengedit nominal setoran jimpitan" },
+          { status: 403 }
+        );
+      }
+
+      const { session_id, total_amount, notes } = body as {
+        session_id?: string;
+        total_amount?: number | string;
+        notes?: string;
+      };
+
+      if (!session_id) {
+        return NextResponse.json({ error: "ID sesi jimpitan wajib diisi" }, { status: 400 });
+      }
+
+      const parsedAmount = Number(total_amount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount < 0 || !Number.isInteger(parsedAmount)) {
+        return NextResponse.json(
+          { error: "Nominal uang fisik harus berupa angka bulat minimal 0" },
+          { status: 400 }
+        );
+      }
+
+      const existing = await prisma.jimpitanSession.findUnique({ where: { id: session_id } });
+      if (!existing) {
+        return NextResponse.json({ error: "Sesi jimpitan tidak ditemukan" }, { status: 404 });
+      }
+
+      const cleanNotes = typeof notes === "string" ? notes.trim() : "";
+      const kasDescription = cleanNotes
+        ? `Setoran Jimpitan Ronda (${existing.patrol_date}) — ${cleanNotes}`
+        : `Setoran Jimpitan Ronda (${existing.patrol_date})`;
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const saved = await tx.jimpitanSession.update({
+          where: { id: session_id },
+          data: { total_amount: parsedAmount },
+        });
+
+        // Jika sudah terverifikasi, sinkronkan nominal di Buku Kas Umum
+        if (existing.status === "verified") {
+          const linkedTxns = await tx.cashTransaction.findMany({
+            where: { reference_type: "jimpitan", reference_id: existing.id },
+          });
+
+          if (parsedAmount > 0) {
+            if (linkedTxns.length > 0) {
+              await tx.cashTransaction.update({
+                where: { id: linkedTxns[0].id },
+                data: {
+                  amount: parsedAmount,
+                  description: kasDescription,
+                },
+              });
+            } else {
+              await tx.cashTransaction.create({
+                data: {
+                  category_id: 2,
+                  type: "income",
+                  amount: parsedAmount,
+                  description: kasDescription,
+                  status: "approved",
+                  reference_type: "jimpitan",
+                  reference_id: existing.id,
+                  created_by: actor.id,
+                  approved_by: actor.id,
+                  transaction_date: existing.patrol_date,
+                },
+              });
+            }
+          } else if (linkedTxns.length > 0) {
+            await tx.cashTransaction.deleteMany({
+              where: { reference_type: "jimpitan", reference_id: existing.id },
+            });
+          }
+        }
+
+        return saved;
+      });
+
+      await writeAuditLog({
+        userId: actor.id,
+        action: "UPDATE",
+        tableName: "jimpitan_sessions",
+        recordId: updated.id,
+        oldValues: { total_amount: existing.total_amount },
+        newValues: { total_amount: parsedAmount, notes: cleanNotes || null },
+      });
+
+      return NextResponse.json({ session: updated });
+    }
+
+    // Action 2: Verifikasi Terima Setoran oleh Bendahara / Ketua
+    if (!["ketua", "bendahara"].includes(actor.role)) {
       return NextResponse.json({ error: "Hanya Bendahara atau Ketua yang dapat memverifikasi setoran" }, { status: 403 });
     }
 
-    const { session_id } = await req.json();
+    const { session_id } = body;
     const existing = await prisma.jimpitanSession.findUnique({ where: { id: session_id } });
     if (!existing) {
       return NextResponse.json({ error: "Sesi tidak ditemukan" }, { status: 404 });
