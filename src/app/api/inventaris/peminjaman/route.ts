@@ -48,7 +48,7 @@ export async function POST(req: Request) {
 
     const loan = await prisma.inventoryLoan.create({
       data: {
-        id: makeRecordId("loan"),
+        id: makeRecordId("LOAN", loan_date),
         item_id,
         borrower_id: actor.id,
         qty: reqQty,
@@ -117,6 +117,7 @@ export async function PATCH(req: Request) {
         if (totalRental > 0) {
           await tx.cashTransaction.create({
             data: {
+              id: makeRecordId("TXN", today),
               category_id: 3, // Sewa Inventaris
               type: "income",
               amount: totalRental,

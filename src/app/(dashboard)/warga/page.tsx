@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Search, Plus, Home, Phone, Shield, UserPlus, CheckCircle2, AlertCircle, Pencil, X, Trash2 } from "lucide-react";
+import { Search, Plus, Home, Phone, Shield, UserPlus, CheckCircle2, AlertCircle, Pencil, X, Trash2, Mail } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,7 @@ export default function DataWargaPage() {
   const [status, setStatus] = useState<HouseStatus>("occupied");
   const [patrolGroup, setPatrolGroup] = useState<string>("unassigned");
   const [joinedAt, setJoinedAt] = useState<string>("");
+  const [cleanlinessSubscribed, setCleanlinessSubscribed] = useState(true);
   const [alsoCreateAccount, setAlsoCreateAccount] = useState(true);
 
   const [createdAccountInfo, setCreatedAccountInfo] = useState<{
@@ -62,12 +63,27 @@ export default function DataWargaPage() {
   const [editStatus, setEditStatus] = useState<HouseStatus>("occupied");
   const [editGroup, setEditGroup] = useState<string>("unassigned");
   const [editJoinedAt, setEditJoinedAt] = useState<string>("2024-06-01");
+  const [editEmail, setEditEmail] = useState<string>("");
+  const [editCleanlinessSubscribed, setEditCleanlinessSubscribed] = useState(true);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+
+  // Modal buat akun cepat untuk rumah yang belum punya akun (Khusus Ketua)
+  const [quickAccountHouse, setQuickAccountHouse] = useState<House | null>(null);
+  const [quickAccountEmail, setQuickAccountEmail] = useState("");
+  const [quickAccountError, setQuickAccountError] = useState<string | null>(null);
+  const [isCreatingQuickAccount, setIsCreatingQuickAccount] = useState(false);
 
   // Modal konfirmasi hapus warga (Khusus Ketua)
   const [deletingHouse, setDeletingHouse] = useState<House | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const getHouseAccount = (houseId: string) => {
+    return (
+      users.find((u) => u.house_id === houseId && u.id !== "usr-admin-scan") ||
+      users.find((u) => u.house_id === houseId)
+    );
+  };
 
   const filtered = houses.filter((h) => {
     if (groupFilter === "unassigned" && h.patrol_group) return false;
@@ -75,15 +91,13 @@ export default function DataWargaPage() {
 
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
+    const account = getHouseAccount(h.id);
     return (
       h.block_number.toLowerCase().includes(q) ||
-      h.head_of_family.toLowerCase().includes(q)
+      h.head_of_family.toLowerCase().includes(q) ||
+      (isKetua && account?.email?.toLowerCase().includes(q))
     );
   });
-
-  const getHouseAccount = (houseId: string) => {
-    return users.find((u) => u.house_id === houseId);
-  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,6 +106,13 @@ export default function DataWargaPage() {
     if (!cleanBlock) {
       setErrorMsg("Blok dan No. Rumah wajib diisi.");
       return;
+    }
+    if (isKetua && alsoCreateAccount) {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setErrorMsg("Alamat email aktif wajib diisi dengan benar (digunakan untuk OTP reset password).");
+        return;
+      }
     }
 
     try {
@@ -111,6 +132,7 @@ export default function DataWargaPage() {
           patrol_group: patrolGroup,
           joined_at: joinedAt,
           email,
+          cleanliness_subscribed: cleanlinessSubscribed,
           create_account: isKetua && alsoCreateAccount,
         }),
       });
@@ -135,6 +157,7 @@ export default function DataWargaPage() {
       setHeadOfFamily("");
       setPhoneWa("");
       setEmail("");
+      setCleanlinessSubscribed(true);
       setPatrolGroup("unassigned");
       return;
     } catch {
@@ -143,9 +166,24 @@ export default function DataWargaPage() {
     }
   };
 
-  const handleQuickCreateAccount = async (house: House) => {
+  const handleQuickCreateAccount = (house: House) => {
     if (!isKetua) return;
     setErrorMsg(null);
+    setQuickAccountHouse(house);
+    setQuickAccountEmail("");
+    setQuickAccountError(null);
+  };
+
+  const handleConfirmQuickCreateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isKetua || !quickAccountHouse || isCreatingQuickAccount) return;
+    setQuickAccountError(null);
+    const cleanEmail = quickAccountEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setQuickAccountError("Masukkan alamat email aktif yang valid untuk OTP reset password.");
+      return;
+    }
+    setIsCreatingQuickAccount(true);
     try {
       const res = await fetch("/api/warga", {
         method: "PATCH",
@@ -153,11 +191,15 @@ export default function DataWargaPage() {
           "Content-Type": "application/json",
           ...(user?.id ? { "x-user-id": user.id } : {}),
         },
-        body: JSON.stringify({ action: "create_account", house_id: house.id }),
+        body: JSON.stringify({
+          action: "create_account",
+          house_id: quickAccountHouse.id,
+          email: cleanEmail,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || "Gagal membuat akun warga.");
+        setQuickAccountError(data.error || "Gagal membuat akun warga.");
         return;
       }
       if (data.user) {
@@ -166,12 +208,16 @@ export default function DataWargaPage() {
           fullName: data.user.full_name,
           username: data.user.username,
           password: data.defaultPassword || DEFAULT_WARGA_PASSWORD,
-          blockNumber: house.block_number,
+          blockNumber: quickAccountHouse.block_number,
         });
+        setQuickAccountHouse(null);
+        setQuickAccountEmail("");
         return;
       }
     } catch {
-      setErrorMsg("Tidak dapat terhubung ke server/database.");
+      setQuickAccountError("Tidak dapat terhubung ke server/database.");
+    } finally {
+      setIsCreatingQuickAccount(false);
     }
   };
 
@@ -200,6 +246,7 @@ export default function DataWargaPage() {
   const handleStartEdit = (house: House) => {
     if (!isKetua) return;
     const parsed = parseBlockNumber(house.block_number);
+    const linkedAccount = getHouseAccount(house.id);
     setEditingHouse(house);
     setEditBlockLetter(BLOCK_LETTERS.includes(parsed.blok) ? parsed.blok : "A");
     setEditHouseNumber(parsed.houseNumber);
@@ -208,6 +255,8 @@ export default function DataWargaPage() {
     setEditStatus(house.status);
     setEditGroup(house.patrol_group || "unassigned");
     setEditJoinedAt(house.joined_at || "2024-06-01");
+    setEditEmail(linkedAccount?.email || "");
+    setEditCleanlinessSubscribed(house.cleanliness_subscribed !== false);
     setShowForm(false);
     setErrorMsg(null);
     setEditError(null);
@@ -245,6 +294,8 @@ export default function DataWargaPage() {
           status: editStatus,
           patrol_group: editGroup,
           joined_at: editJoinedAt,
+          cleanliness_subscribed: editCleanlinessSubscribed,
+          ...(getHouseAccount(editingHouse.id) ? { email: editEmail } : {}),
         }),
       });
       const data = await res.json();
@@ -254,6 +305,9 @@ export default function DataWargaPage() {
       }
       if (data.house) {
         setHouses((prev) => prev.map((h) => (h.id === editingHouse.id ? data.house : h)));
+        if (data.user) {
+          setUsers((prev) => prev.map((u) => (u.id === data.user.id ? data.user : u)));
+        }
         setSuccessMsg(`Data warga Blok ${data.house.block_number} (${data.house.head_of_family}) berhasil diperbarui.`);
         setEditingHouse(null);
       }
@@ -529,6 +583,39 @@ export default function DataWargaPage() {
                     />
                   </div>
                 </div>
+                {getHouseAccount(editingHouse.id) && (
+                  <div className="sm:col-span-2">
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Alamat Email Akun (Untuk OTP Reset Password)
+                    </label>
+                    <Input
+                      type="email"
+                      required
+                      disabled={isSavingEdit}
+                      placeholder="contoh: warga@gmail.com"
+                      value={editEmail}
+                      onChange={(e) => setEditEmail(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                )}
+                <div className="sm:col-span-2 rounded-lg bg-muted/50 border border-border p-3">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={isSavingEdit}
+                      checked={editCleanlinessSubscribed}
+                      onChange={(e) => setEditCleanlinessSubscribed(e.target.checked)}
+                      className="mt-0.5 rounded border-input"
+                    />
+                    <span className="text-xs leading-relaxed">
+                      <strong className="text-foreground">Berlangganan Kebersihan (Rp 40.000/bulan)</strong>
+                      <span className="block text-muted-foreground">
+                        Iuran Kas Warga Rp 10.000/bulan tetap wajib untuk setiap rumah. Jika tidak dicentang, tagihan yang belum lunas otomatis disesuaikan menjadi Rp 10.000/bulan.
+                      </span>
+                    </span>
+                  </label>
+                </div>
                 <div className="sm:col-span-2 flex justify-end gap-2 pt-2 border-t border-border">
                   <Button
                     type="button"
@@ -540,6 +627,71 @@ export default function DataWargaPage() {
                   </Button>
                   <Button type="submit" disabled={isSavingEdit}>
                     {isSavingEdit ? "Menyimpan..." : "Simpan Perubahan"}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Modal Buat Akun Warga + Email Wajib (Khusus Ketua) */}
+      {quickAccountHouse && isKetua && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => !isCreatingQuickAccount && setQuickAccountHouse(null)}
+        >
+          <Card className="w-full max-w-md border-primary/40 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+              <div>
+                <CardTitle className="text-base">
+                  Buat Akun Login — Blok {quickAccountHouse.block_number}
+                </CardTitle>
+                <CardDescription>
+                  {quickAccountHouse.head_of_family} • Email aktif wajib diisi untuk OTP reset password
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isCreatingQuickAccount}
+                onClick={() => setQuickAccountHouse(null)}
+              >
+                <X className="w-4 h-4" />
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {quickAccountError && (
+                <div className="mb-3 rounded-lg bg-red-500/10 border border-red-500/25 p-2.5 text-xs text-red-600 dark:text-red-400">
+                  {quickAccountError}
+                </div>
+              )}
+              <form onSubmit={handleConfirmQuickCreateAccount} className="space-y-4">
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">
+                    Alamat Email Aktif <span className="text-red-500">*</span>
+                  </label>
+                  <Input
+                    type="email"
+                    required
+                    placeholder="contoh: warga@gmail.com"
+                    value={quickAccountEmail}
+                    onChange={(e) => setQuickAccountEmail(e.target.value)}
+                    className="mt-1"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isCreatingQuickAccount}
+                    onClick={() => setQuickAccountHouse(null)}
+                  >
+                    Batal
+                  </Button>
+                  <Button type="submit" disabled={isCreatingQuickAccount}>
+                    {isCreatingQuickAccount ? "Membuat Akun..." : "Buat Akun Warga"}
                   </Button>
                 </div>
               </form>
@@ -666,11 +818,38 @@ export default function DataWargaPage() {
                 </select>
               </div>
 
+              <div className="md:col-span-2 rounded-lg bg-muted/50 border border-border p-3">
+                <label htmlFor="cleanlinessSubscribedAdd" className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    id="cleanlinessSubscribedAdd"
+                    type="checkbox"
+                    checked={cleanlinessSubscribed}
+                    onChange={(e) => setCleanlinessSubscribed(e.target.checked)}
+                    className="mt-0.5 rounded border-input"
+                  />
+                  <span className="text-xs leading-relaxed">
+                    <strong className="text-foreground">Berlangganan Kebersihan (+ Rp 40.000/bulan)</strong>
+                    <span className="block text-muted-foreground">
+                      Iuran Kas Warga Rp 10.000/bulan wajib bagi setiap warga. Centang jika rumah ini ikut berlangganan kebersihan (Total Rp 50.000/bln).
+                    </span>
+                  </span>
+                </label>
+              </div>
+
               {isKetua && (
                 <>
                   <div>
-                    <label className="text-xs font-medium text-muted-foreground">Email (Opsional)</label>
-                    <Input type="email" placeholder="nama@paguyuban.id" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1" />
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Email Aktif (Wajib untuk OTP Reset Password) <span className="text-red-500">*</span>
+                    </label>
+                    <Input
+                      type="email"
+                      required={alsoCreateAccount}
+                      placeholder="contoh: warga@gmail.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="mt-1"
+                    />
                   </div>
 
                   <div className="md:col-span-2 rounded-lg bg-muted/50 border border-border p-3 space-y-2">
@@ -760,9 +939,45 @@ export default function DataWargaPage() {
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {h.phone_wa || "Belum ada No. WA"} • Gabung: {h.joined_at ? formatDate(h.joined_at) : "-"}
                       </p>
+                      <div className="md:col-span-2 rounded-lg bg-muted/50 border border-border p-3">
+                <label htmlFor="cleanlinessSubscribedAdd" className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    id="cleanlinessSubscribedAdd"
+                    type="checkbox"
+                    checked={cleanlinessSubscribed}
+                    onChange={(e) => setCleanlinessSubscribed(e.target.checked)}
+                    className="mt-0.5 rounded border-input"
+                  />
+                  <span className="text-xs leading-relaxed">
+                    <strong className="text-foreground">Berlangganan Kebersihan (+ Rp 40.000/bulan)</strong>
+                    <span className="block text-muted-foreground">
+                      Iuran Kas Warga Rp 10.000/bulan wajib bagi setiap warga. Centang jika rumah ini ikut berlangganan kebersihan (Total Rp 50.000/bln).
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              {isKetua && (
+                        <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1 break-all">
+                          <Mail className="w-3 h-3 shrink-0" />
+                          <span>{account?.email || "Email belum terdaftar"}</span>
+                        </p>
+                      )}
                     </div>
                     <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium shrink-0", getStatusBadgeColor(h.status))}>
                       {getStatusLabel(h.status)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[11px]">
+                    <span
+                      className={cn(
+                        "px-2 py-0.5 rounded-full font-medium",
+                        h.cleanliness_subscribed !== false
+                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          : "bg-slate-500/15 text-muted-foreground"
+                      )}
+                    >
+                      {h.cleanliness_subscribed !== false ? "Langganan Kebersihan" : "Kas Wajib Saja"}
                     </span>
                   </div>
 
@@ -778,7 +993,25 @@ export default function DataWargaPage() {
                         <span className="text-muted-foreground">Akun belum dibuat</span>
                       )}
                     </div>
-                    {isKetua && (
+                    <div className="md:col-span-2 rounded-lg bg-muted/50 border border-border p-3">
+                <label htmlFor="cleanlinessSubscribedAdd" className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    id="cleanlinessSubscribedAdd"
+                    type="checkbox"
+                    checked={cleanlinessSubscribed}
+                    onChange={(e) => setCleanlinessSubscribed(e.target.checked)}
+                    className="mt-0.5 rounded border-input"
+                  />
+                  <span className="text-xs leading-relaxed">
+                    <strong className="text-foreground">Berlangganan Kebersihan (+ Rp 40.000/bulan)</strong>
+                    <span className="block text-muted-foreground">
+                      Iuran Kas Warga Rp 10.000/bulan wajib bagi setiap warga. Centang jika rumah ini ikut berlangganan kebersihan (Total Rp 50.000/bln).
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              {isKetua && (
                       <div className="flex items-center gap-1.5">
                         <Button size="sm" variant="outline" onClick={() => handleStartEdit(h)}>
                           <Pencil className="w-3.5 h-3.5" /> Edit
@@ -830,6 +1063,7 @@ export default function DataWargaPage() {
                   <th className="pb-3 font-medium">Blok</th>
                   <th className="pb-3 font-medium">Kepala Keluarga</th>
                   <th className="pb-3 font-medium">Username Akun</th>
+                  {isKetua && <th className="pb-3 font-medium">Email (OTP)</th>}
                   <th className="pb-3 font-medium">No. WhatsApp</th>
                   <th className="pb-3 font-medium">Bergabung</th>
                   <th className="pb-3 font-medium">Grup Ronda</th>
@@ -860,6 +1094,35 @@ export default function DataWargaPage() {
                           <span className="text-xs text-muted-foreground">Belum dibuat</span>
                         )}
                       </td>
+                      <div className="md:col-span-2 rounded-lg bg-muted/50 border border-border p-3">
+                <label htmlFor="cleanlinessSubscribedAdd" className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    id="cleanlinessSubscribedAdd"
+                    type="checkbox"
+                    checked={cleanlinessSubscribed}
+                    onChange={(e) => setCleanlinessSubscribed(e.target.checked)}
+                    className="mt-0.5 rounded border-input"
+                  />
+                  <span className="text-xs leading-relaxed">
+                    <strong className="text-foreground">Berlangganan Kebersihan (+ Rp 40.000/bulan)</strong>
+                    <span className="block text-muted-foreground">
+                      Iuran Kas Warga Rp 10.000/bulan wajib bagi setiap warga. Centang jika rumah ini ikut berlangganan kebersihan (Total Rp 50.000/bln).
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              {isKetua && (
+                        <td className="py-3 text-xs text-muted-foreground">
+                          {account?.email ? (
+                            <span className="inline-flex items-center gap-1 break-all">
+                              <Mail className="w-3.5 h-3.5 shrink-0" /> {account.email}
+                            </span>
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                      )}
                       <td className="py-3">
                         {h.phone_wa ? (
                           <span className="inline-flex items-center gap-1 text-muted-foreground">
@@ -898,11 +1161,41 @@ export default function DataWargaPage() {
                         )}
                       </td>
                       <td className="py-3">
-                        <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium", getStatusBadgeColor(h.status))}>
-                          {getStatusLabel(h.status)}
-                        </span>
+                        <div className="flex flex-col gap-1 items-start">
+                          <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium", getStatusBadgeColor(h.status))}>
+                            {getStatusLabel(h.status)}
+                          </span>
+                          <span
+                            className={cn(
+                              "text-[10px] px-2 py-0.5 rounded-full font-medium",
+                              h.cleanliness_subscribed !== false
+                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                : "bg-muted text-muted-foreground"
+                            )}
+                          >
+                            {h.cleanliness_subscribed !== false ? "+ Kebersihan" : "Kas Wajib Saja"}
+                          </span>
+                        </div>
                       </td>
-                      {isKetua && (
+                      <div className="md:col-span-2 rounded-lg bg-muted/50 border border-border p-3">
+                <label htmlFor="cleanlinessSubscribedAdd" className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    id="cleanlinessSubscribedAdd"
+                    type="checkbox"
+                    checked={cleanlinessSubscribed}
+                    onChange={(e) => setCleanlinessSubscribed(e.target.checked)}
+                    className="mt-0.5 rounded border-input"
+                  />
+                  <span className="text-xs leading-relaxed">
+                    <strong className="text-foreground">Berlangganan Kebersihan (+ Rp 40.000/bulan)</strong>
+                    <span className="block text-muted-foreground">
+                      Iuran Kas Warga Rp 10.000/bulan wajib bagi setiap warga. Centang jika rumah ini ikut berlangganan kebersihan (Total Rp 50.000/bln).
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              {isKetua && (
                         <td className="py-3 text-right space-x-1.5 whitespace-nowrap">
                           <Button size="sm" variant="outline" onClick={() => handleStartEdit(h)}>
                             <Pencil className="w-3.5 h-3.5" /> Edit

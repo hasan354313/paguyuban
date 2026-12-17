@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, SESSION_COOKIE_NAME } from "@/lib/server-auth";
 import { ROLE_QUOTAS } from "@/lib/constants";
+import { makeRecordId } from "@/lib/utils";
 import { type UserRole } from "@/lib/types";
 
 export async function GET() {
@@ -71,6 +72,7 @@ export async function POST(req: Request) {
         if (newRole !== "warga") {
           await tx.roleHistory.create({
             data: {
+              id: makeRecordId("JAB"),
               user_id: targetUserId,
               role: newRole,
               assigned_by: actor.id,
@@ -80,6 +82,7 @@ export async function POST(req: Request) {
 
         await tx.auditLog.create({
           data: {
+            id: makeRecordId("LOG"),
             user_id: actor.id,
             action: "TRANSFER_ROLE",
             table_name: "users",
@@ -131,6 +134,7 @@ export async function POST(req: Request) {
         // Catat di role_histories
         await tx.roleHistory.create({
           data: {
+            id: makeRecordId("JAB"),
             user_id: targetUser.id,
             role: "ketua",
             assigned_by: actor.id,
@@ -140,6 +144,7 @@ export async function POST(req: Request) {
         // Catat di audit_logs
         await tx.auditLog.create({
           data: {
+            id: makeRecordId("LOG"),
             user_id: actor.id,
             action: "TRANSFER_ROLE",
             table_name: "users",

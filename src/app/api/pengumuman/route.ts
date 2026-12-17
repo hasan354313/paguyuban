@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
+import { makeRecordId } from "@/lib/utils";
 
 export async function GET() {
   try {
@@ -35,6 +36,7 @@ export async function POST(req: Request) {
 
     const created = await prisma.announcement.create({
       data: {
+        id: makeRecordId("INFO"),
         title: cleanTitle,
         content: cleanContent,
         created_by: actor.id,

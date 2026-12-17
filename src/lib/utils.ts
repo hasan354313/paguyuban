@@ -198,13 +198,19 @@ export function generateQrToken(blockNumber: string, numericCode: number): strin
   return `QR-${cleanBlockCode(blockNumber)}-${numericCode}`;
 }
 
-export function makeRecordId(prefix: string): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
-  return `${prefix}-${y}${m}${d}-${rand}`;
+export function makeRecordId(prefix: string, dateStr?: string): string {
+  let ymd = "";
+  if (dateStr && /^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
+    ymd = dateStr.slice(0, 10).replace(/-/g, "");
+  } else {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    ymd = `${y}${m}${d}`;
+  }
+  const rand = Math.random().toString(36).substring(2, 7).toUpperCase().padEnd(5, "0");
+  return `${prefix.toUpperCase()}-${ymd}-${rand}`;
 }
 
 export function terbilangRupiah(amount: number): string {

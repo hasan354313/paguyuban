@@ -91,9 +91,10 @@ model House {
   qr_token       String      @unique @db.VarChar(64)
   status         HouseStatus @default(occupied)
   phone_wa       String?     @db.VarChar(20)
-  patrol_group   PatrolDay?
-  joined_at      String      @default("2024-06-01") @db.Char(10)
-  created_at     DateTime    @default(now())
+  patrol_group           PatrolDay?
+  joined_at              String      @default("2024-06-01") @db.Char(10)
+  cleanliness_subscribed Boolean     @default(true)
+  created_at             DateTime    @default(now())
 
   users              User[]
   dues_bills         DuesBill[]

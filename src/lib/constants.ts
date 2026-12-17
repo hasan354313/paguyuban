@@ -19,6 +19,16 @@ export const DUES_BREAKDOWN = {
   kebersihan: 40_000,
 } as const;
 
+export function calculateDuesAmounts(cleanlinessSubscribed = true) {
+  const kas_amount = DUES_BREAKDOWN.kas_warga;
+  const cleanliness_amount = cleanlinessSubscribed ? DUES_BREAKDOWN.kebersihan : 0;
+  return {
+    kas_amount,
+    cleanliness_amount,
+    amount: kas_amount + cleanliness_amount,
+  };
+}
+
 // Role quota limits
 export const ROLE_QUOTAS: Record<Exclude<UserRole, 'warga'>, number> = {
   ketua: 1,

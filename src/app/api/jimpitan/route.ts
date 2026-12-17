@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
+import { makeRecordId } from "@/lib/utils";
 import { type PatrolAttendanceStatus } from "@/lib/types";
 
 export async function GET() {
@@ -63,6 +64,7 @@ export async function POST(req: Request) {
           status: "waiting_handover",
         },
         create: {
+          id: makeRecordId("JMP", patrol_date),
           patrol_date,
           closed_by: actor.id,
           total_amount: totalAmount,
@@ -85,6 +87,7 @@ export async function POST(req: Request) {
             scanned_by: actor.id,
           },
           create: {
+            id: makeRecordId("JLOG", patrol_date),
             session_id: createdSession.id,
             house_id: entry.houseId,
             scanned_by: actor.id,
@@ -112,6 +115,7 @@ export async function POST(req: Request) {
             recorded_by: actor.id,
           },
           create: {
+            id: makeRecordId("ABS", patrol_date),
             patrol_date,
             user_id: memberUser.id,
             status: att.status,
@@ -211,6 +215,7 @@ export async function PATCH(req: Request) {
             } else {
               await tx.cashTransaction.create({
                 data: {
+                  id: makeRecordId("TXN", existing.patrol_date),
                   category_id: 2,
                   type: "income",
                   amount: parsedAmount,
@@ -273,6 +278,7 @@ export async function PATCH(req: Request) {
       if (updated.total_amount > 0) {
         await tx.cashTransaction.create({
           data: {
+            id: makeRecordId("TXN", updated.patrol_date),
             category_id: 2, // Jimpitan Ronda
             type: "income",
             amount: updated.total_amount,

@@ -75,7 +75,9 @@ export default function DashboardPage() {
   const myUnpaidBills = isWarga
     ? apiUnpaidBills ?? mockDuesBills.filter((b) => b.house_id === user?.house_id && b.status === "unpaid")
     : [];
-  const myTotalDue = myUnpaidBills.length * DUES_BREAKDOWN.total;
+  const myTotalDue = myUnpaidBills.reduce((sum, b) => sum + b.amount, 0);
+  const myCleanlinessSubscribed = myHouse?.cleanliness_subscribed !== false;
+  const myMonthlyDues = myCleanlinessSubscribed ? DUES_BREAKDOWN.total : DUES_BREAKDOWN.kas_warga;
 
   const myUnpaidFines = isWarga
     ? apiUnpaidFines ??
@@ -128,7 +130,7 @@ export default function DashboardPage() {
                     Kewajiban Iuran Rumah Blok {myHouse?.block_number || "-"}
                   </CardTitle>
                   <CardDescription>
-                    Iuran bulanan: {formatCurrency(DUES_BREAKDOWN.total)} ({formatCurrency(DUES_BREAKDOWN.kas_warga)} Uang Kas Warga + {formatCurrency(DUES_BREAKDOWN.kebersihan)} Uang Kebersihan)
+                    Iuran bulanan: {formatCurrency(myMonthlyDues)} ({formatCurrency(DUES_BREAKDOWN.kas_warga)} Kas Wajib{myCleanlinessSubscribed ? ` + ${formatCurrency(DUES_BREAKDOWN.kebersihan)} Langganan Kebersihan` : ", Tanpa Langganan Kebersihan"})
                   </CardDescription>
                 </div>
               </div>

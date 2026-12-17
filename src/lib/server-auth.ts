@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { verifySessionToken } from "@/lib/security";
+import { makeRecordId } from "@/lib/utils";
 import { type UserRole } from "@/lib/types";
 
 export const SESSION_COOKIE_NAME = "paguyuban_user_id";
@@ -31,6 +32,7 @@ export async function writeAuditLog(params: {
 }) {
   return prisma.auditLog.create({
     data: {
+      id: makeRecordId("LOG"),
       user_id: params.userId,
       action: params.action,
       table_name: params.tableName,

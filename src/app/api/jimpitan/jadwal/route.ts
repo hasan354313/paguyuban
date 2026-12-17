@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser } from "@/lib/server-auth";
+import { makeRecordId } from "@/lib/utils";
 
 export async function GET() {
   try {
@@ -31,6 +32,7 @@ export async function POST(req: Request) {
     const { patrol_date, user_id } = await req.json();
     const created = await prisma.patrolSchedule.create({
       data: {
+        id: makeRecordId("JDW", String(patrol_date || "")),
         patrol_date,
         user_id,
         created_by: actor.id,

@@ -28,6 +28,7 @@ export interface House {
   phone_wa?: string;
   patrol_group?: PatrolDay | null;
   joined_at?: string;
+  cleanliness_subscribed?: boolean;
 }
 
 export interface User {
@@ -77,6 +78,8 @@ export interface DuesBill {
   house_id: string;
   period_month: string; // YYYY-MM
   amount: number;
+  kas_amount?: number;
+  cleanliness_amount?: number;
   status: DuesStatus;
   paid_at: string | null;
   received_by: string | null;

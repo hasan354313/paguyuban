@@ -51,7 +51,7 @@ export async function POST(req: Request) {
 
     const created = await prisma.cashTransaction.create({
       data: {
-        id: makeRecordId("txn"),
+        id: makeRecordId("TXN", transaction_date),
         category_id: Number(category_id),
         type,
         amount: numAmount,

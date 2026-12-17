@@ -393,7 +393,7 @@ export default function JimpitanScanPage() {
     const patrolDate = `${yyyy}-${mm}-${dd}`;
 
     try {
-      await fetch("/api/jimpitan", {
+      const res = await fetch("/api/jimpitan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -410,7 +410,21 @@ export default function JimpitanScanPage() {
           })),
         }),
       });
-    } catch {}
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        setFeedback({
+          type: "error",
+          msg: errData?.error || "Gagal menyimpan sesi ronda & absensi ke database.",
+        });
+        return;
+      }
+    } catch {
+      setFeedback({
+        type: "error",
+        msg: "Tidak dapat terhubung ke server untuk menyimpan absensi & sesi ronda.",
+      });
+      return;
+    }
 
     setStep("closed");
     setFeedback({

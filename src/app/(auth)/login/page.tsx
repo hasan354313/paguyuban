@@ -27,7 +27,7 @@ export default function LoginPage() {
 
   // Reset password OTP state
   const [resetIdentifier, setResetIdentifier] = useState("");
-  const [otpChannel, setOtpChannel] = useState<"whatsapp" | "email">("whatsapp");
+  const [otpChannel] = useState<"email">("email");
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -75,8 +75,7 @@ export default function LoginPage() {
         }
         setOtpSent(true);
         setSuccessMsg(
-          data.message ||
-            `Kode OTP telah dikirim via ${otpChannel === "whatsapp" ? "WhatsApp" : "Email"}.`
+          data.message || "Kode OTP telah dikirim via Email."
         );
       } else {
         const res = await fetch("/api/auth/reset-password", {
@@ -220,24 +219,15 @@ export default function LoginPage() {
 
                 <div>
                   <label className="text-xs font-medium text-muted-foreground">Saluran OTP</label>
-                  <div className="grid grid-cols-2 gap-2 mt-1">
+                  <div className="mt-1">
                     <Button
                       type="button"
                       size="sm"
+                      className="w-full"
                       disabled={otpSent}
-                      variant={otpChannel === "whatsapp" ? "default" : "outline"}
-                      onClick={() => setOtpChannel("whatsapp")}
+                      variant="default"
                     >
-                      WhatsApp OTP
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={otpSent}
-                      variant={otpChannel === "email" ? "default" : "outline"}
-                      onClick={() => setOtpChannel("email")}
-                    >
-                      Email OTP
+                      Via Email OTP
                     </Button>
                   </div>
                 </div>

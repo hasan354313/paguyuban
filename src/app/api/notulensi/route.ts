@@ -115,6 +115,7 @@ export async function POST(req: Request) {
           status: "pending",
           attendances: {
             create: attendances.map((att) => ({
+              id: makeRecordId("HADIR", meetingDate),
               house_id: att.house_id && validHouseIds.has(att.house_id) ? att.house_id : null,
               participant_name: String(att.participant_name || "").trim(),
               block_number: String(att.block_number || "-").trim(),

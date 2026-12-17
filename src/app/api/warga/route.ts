@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
-import { DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
+import { DEFAULT_WARGA_PASSWORD, calculateDuesAmounts } from "@/lib/constants";
 import { generateUsername, makeHouseId, makeUserId, makeDuesId, generateQrToken, formatBlockNumber } from "@/lib/utils";
 import { getCurrentPeriodMonth, getPeriodMonthsRange } from "@/lib/dues-sync";
 import { syncHousePatrolSchedules } from "@/lib/patrol-sync";
@@ -48,8 +48,11 @@ export async function POST(req: Request) {
       patrol_group,
       joined_at,
       email,
+      cleanliness_subscribed,
       create_account,
     } = body;
+
+    const isCleanlinessSubscribed = cleanliness_subscribed !== false;
 
     if (blok !== undefined && house_number !== undefined && /[^0-9]/.test(String(house_number).trim())) {
       return NextResponse.json({ error: "No. Rumah hanya boleh berupa angka" }, { status: 400 });
@@ -72,6 +75,26 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Kombinasi Blok dan No. Rumah maksimal 20 karakter" }, { status: 400 });
     }
 
+    const cleanEmail = email ? String(email).trim().toLowerCase() : "";
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (create_account && actor.role === "ketua") {
+      if (!cleanEmail || !emailRegex.test(cleanEmail)) {
+        return NextResponse.json(
+          { error: "Alamat email aktif wajib diisi dengan format yang benar (digunakan untuk OTP reset password)." },
+          { status: 400 }
+        );
+      }
+      const existingEmailUser = await prisma.user.findUnique({ where: { email: cleanEmail } });
+      if (existingEmailUser) {
+        return NextResponse.json(
+          { error: "Alamat email tersebut sudah terdaftar pada akun lain." },
+          { status: 400 }
+        );
+      }
+    } else if (cleanEmail && !emailRegex.test(cleanEmail)) {
+      return NextResponse.json({ error: "Format alamat email tidak valid" }, { status: 400 });
+    }
+
     const result = await prisma.$transaction(async (tx) => {
       const houseCount = await tx.house.count();
       let numericCode = 1000 + houseCount;
@@ -91,6 +114,7 @@ export async function POST(req: Request) {
           status: (status as HouseStatus) || "occupied",
           patrol_group: patrol_group && patrol_group !== "unassigned" ? (patrol_group as PatrolDay) : null,
           joined_at: cleanJoinedAt,
+          cleanliness_subscribed: isCleanlinessSubscribed,
           qr_token: qrToken,
         },
       });
@@ -100,15 +124,16 @@ export async function POST(req: Request) {
         const joinedMonth = cleanJoinedAt.slice(0, 7);
         const currentPeriod = getCurrentPeriodMonth();
         const periodsToCreate = getPeriodMonthsRange(joinedMonth, currentPeriod);
+        const dues = calculateDuesAmounts(isCleanlinessSubscribed);
         if (periodsToCreate.length > 0) {
           await tx.duesBill.createMany({
             data: periodsToCreate.map((period) => ({
               id: makeDuesId(cleanBlock, period),
               house_id: newHouse.id,
               period_month: period,
-              amount: 50000,
-              kas_amount: 10000,
-              cleanliness_amount: 40000,
+              amount: dues.amount,
+              kas_amount: dues.kas_amount,
+              cleanliness_amount: dues.cleanliness_amount,
               status: "unpaid" as const,
             })),
             skipDuplicates: true,
@@ -127,7 +152,7 @@ export async function POST(req: Request) {
             house_id: newHouse.id,
             username,
             full_name: cleanName,
-            email: email ? String(email).trim() : `${username}@paguyuban.id`,
+            email: cleanEmail,
             phone_wa: phone_wa ? String(phone_wa).trim() : `08${Date.now().toString().slice(-10)}`,
             password_hash: passwordHash,
             role: "warga",
@@ -260,12 +285,44 @@ export async function PATCH(req: Request) {
         body.joined_at && /^\d{4}-\d{2}-\d{2}$/.test(String(body.joined_at).trim())
           ? String(body.joined_at).trim()
           : existingHouse.joined_at || "2024-06-01";
+      const nextCleanlinessSubscribed =
+        typeof body.cleanliness_subscribed === "boolean"
+          ? body.cleanliness_subscribed
+          : existingHouse.cleanliness_subscribed;
 
       if (!cleanBlock || !cleanName) {
         return NextResponse.json({ error: "Blok, No. Rumah (angka), dan nama kepala keluarga wajib diisi" }, { status: 400 });
       }
       if (cleanBlock.length > 20) {
         return NextResponse.json({ error: "Kombinasi Blok dan No. Rumah maksimal 20 karakter" }, { status: 400 });
+      }
+
+      const cleanEditEmail = body.email !== undefined ? String(body.email || "").trim().toLowerCase() : undefined;
+      if (cleanEditEmail !== undefined && cleanEditEmail !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEditEmail)) {
+        return NextResponse.json({ error: "Format alamat email tidak valid" }, { status: 400 });
+      }
+
+      const linkedResidentUser = await prisma.user.findFirst({
+        where: { house_id: existingHouse.id, id: { not: "usr-admin-scan" } },
+        orderBy: { created_at: "asc" },
+      });
+
+      if (cleanEditEmail !== undefined && linkedResidentUser) {
+        if (!cleanEditEmail) {
+          return NextResponse.json(
+            { error: "Alamat email wajib diisi untuk akun warga (digunakan untuk OTP reset password)." },
+            { status: 400 }
+          );
+        }
+        const dupEmail = await prisma.user.findFirst({
+          where: { email: cleanEditEmail, id: { not: linkedResidentUser.id } },
+        });
+        if (dupEmail) {
+          return NextResponse.json(
+            { error: "Alamat email tersebut sudah digunakan oleh akun lain." },
+            { status: 400 }
+          );
+        }
       }
 
       const updated = await prisma.$transaction(async (tx) => {
@@ -293,16 +350,29 @@ export async function PATCH(req: Request) {
             status: newStatus,
             patrol_group: newGroup,
             joined_at: nextJoinedAt,
+            cleanliness_subscribed: nextCleanlinessSubscribed,
           },
         });
 
-        // Sinkronkan tagihan iuran berdasarkan tanggal bergabung
+        // Sinkronkan tagihan iuran berdasarkan tanggal bergabung & status langganan kebersihan
         const joinedMonth = nextJoinedAt.slice(0, 7);
+        const dues = calculateDuesAmounts(nextCleanlinessSubscribed);
         await tx.duesBill.deleteMany({
           where: {
             house_id: h.id,
             status: "unpaid",
             period_month: { lt: joinedMonth },
+          },
+        });
+        await tx.duesBill.updateMany({
+          where: {
+            house_id: h.id,
+            status: "unpaid",
+          },
+          data: {
+            kas_amount: dues.kas_amount,
+            cleanliness_amount: dues.cleanliness_amount,
+            amount: dues.amount,
           },
         });
         if (h.status === "occupied") {
@@ -313,9 +383,9 @@ export async function PATCH(req: Request) {
                 id: makeDuesId(cleanBlock, period),
                 house_id: h.id,
                 period_month: period,
-                amount: 50000,
-                kas_amount: 10000,
-                cleanliness_amount: 40000,
+                amount: dues.amount,
+                kas_amount: dues.kas_amount,
+                cleanliness_amount: dues.cleanliness_amount,
                 status: "unpaid" as const,
               })),
               skipDuplicates: true,
@@ -331,7 +401,21 @@ export async function PATCH(req: Request) {
           actorId: actor.id,
         });
 
-        return h;
+        let updatedResidentUser = null;
+        if (linkedResidentUser) {
+          const userUpdateData: { full_name?: string; phone_wa?: string; email?: string } = {
+            full_name: cleanName,
+          };
+          if (cleanPhone) userUpdateData.phone_wa = cleanPhone;
+          if (cleanEditEmail) userUpdateData.email = cleanEditEmail;
+          updatedResidentUser = await tx.user.update({
+            where: { id: linkedResidentUser.id },
+            data: userUpdateData,
+            include: { house: true },
+          });
+        }
+
+        return { house: h, user: updatedResidentUser };
       });
 
       try {
@@ -339,7 +423,7 @@ export async function PATCH(req: Request) {
           userId: actor.id,
           action: "UPDATE",
           tableName: "houses",
-          recordId: updated.id,
+          recordId: updated.house.id,
           oldValues: {
             block_number: existingHouse.block_number,
             head_of_family: existingHouse.head_of_family,
@@ -348,18 +432,21 @@ export async function PATCH(req: Request) {
             patrol_group: existingHouse.patrol_group,
           },
           newValues: {
-            block_number: updated.block_number,
-            head_of_family: updated.head_of_family,
-            phone_wa: updated.phone_wa,
-            status: updated.status,
-            patrol_group: updated.patrol_group,
+            block_number: updated.house.block_number,
+            head_of_family: updated.house.head_of_family,
+            phone_wa: updated.house.phone_wa,
+            status: updated.house.status,
+            patrol_group: updated.house.patrol_group,
           },
         });
       } catch (auditErr) {
         console.warn("Audit log warning:", auditErr);
       }
 
-      return NextResponse.json({ house: updated });
+      return NextResponse.json({
+        house: updated.house,
+        user: updated.user ? sanitizeUser(updated.user) : null,
+      });
     }
 
     // Action 3: Buat akun login untuk rumah yang sudah ada (Hanya Ketua)
@@ -372,6 +459,21 @@ export async function PATCH(req: Request) {
         return NextResponse.json({ error: "Rumah tidak ditemukan" }, { status: 404 });
       }
 
+      const cleanCreateEmail = String(body.email || "").trim().toLowerCase();
+      if (!cleanCreateEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanCreateEmail)) {
+        return NextResponse.json(
+          { error: "Alamat email aktif wajib diisi untuk OTP reset password." },
+          { status: 400 }
+        );
+      }
+      const existingEmailUser = await prisma.user.findUnique({ where: { email: cleanCreateEmail } });
+      if (existingEmailUser) {
+        return NextResponse.json(
+          { error: "Alamat email tersebut sudah terdaftar pada akun lain." },
+          { status: 400 }
+        );
+      }
+
       const existingUsersCount = await prisma.user.count({ where: { house_id: house.id } });
       const userId = makeUserId(house.block_number, existingUsersCount + 1);
       const username = generateUsername(house.head_of_family, house.block_number);
@@ -382,7 +484,7 @@ export async function PATCH(req: Request) {
           house_id: house.id,
           username,
           full_name: house.head_of_family,
-          email: `${username}@paguyuban.id`,
+          email: cleanCreateEmail,
           phone_wa: house.phone_wa || `08${Date.now().toString().slice(-10)}`,
           password_hash: passwordHash,
           role: "warga",

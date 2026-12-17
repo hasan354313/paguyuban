@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { DUES_BREAKDOWN } from "@/lib/constants";
+import { calculateDuesAmounts } from "@/lib/constants";
 import { makeDuesId } from "@/lib/utils";
 
 export function getCurrentPeriodMonth(date = new Date()): string {
@@ -57,7 +57,7 @@ export async function syncDuesBillsForPeriods(periods: string[]): Promise<void> 
   const [occupiedHouses, existingBills] = await Promise.all([
     prisma.house.findMany({
       where: { status: "occupied" },
-      select: { id: true, block_number: true, joined_at: true },
+      select: { id: true, block_number: true, joined_at: true, cleanliness_subscribed: true },
     }),
     prisma.duesBill.findMany({
       where: { period_month: { in: validPeriods } },
@@ -93,13 +93,14 @@ export async function syncDuesBillsForPeriods(periods: string[]): Promise<void> 
 
       const key = `${house.id}:${period}`;
       if (!existingSet.has(key)) {
+        const dues = calculateDuesAmounts(house.cleanliness_subscribed);
         missing.push({
           id: makeDuesId(house.block_number, period),
           house_id: house.id,
           period_month: period,
-          amount: DUES_BREAKDOWN.total,
-          kas_amount: DUES_BREAKDOWN.kas_warga,
-          cleanliness_amount: DUES_BREAKDOWN.kebersihan,
+          amount: dues.amount,
+          kas_amount: dues.kas_amount,
+          cleanliness_amount: dues.cleanliness_amount,
           status: "unpaid",
         });
       }

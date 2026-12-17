@@ -12,6 +12,7 @@ interface AuthContextType {
   login: (identifier: string, password: string) => Promise<boolean>;
   logout: () => void;
   switchRole: (role: UserRole) => void;
+  updateUserState: (updatedUser: User) => void;
   hasPermission: (module: string, action: string) => boolean;
 }
 
@@ -114,6 +115,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const updateUserState = useCallback((updatedUser: User) => {
+    setUser(updatedUser);
+    localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(updatedUser));
+  }, []);
+
   const hasPermission = useCallback(
     (module: string, action: string): boolean => {
       if (!user) return false;
@@ -127,7 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, isLoading, login, logout, switchRole, hasPermission }}>
+    <AuthContext.Provider value={{ user, isAuthenticated, isLoading, login, logout, switchRole, updateUserState, hasPermission }}>
       {children}
     </AuthContext.Provider>
   );

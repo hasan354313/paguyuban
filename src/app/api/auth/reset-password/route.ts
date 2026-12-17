@@ -4,7 +4,8 @@ import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, writeAuditLog } from "@/lib/server-auth";
 import { DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
-import { maskContact, sendOtpEmail, sendOtpWhatsApp } from "@/lib/otp-sender";
+import { maskContact, sendOtpEmail } from "@/lib/otp-sender";
+import { makeRecordId } from "@/lib/utils";
 import { type OtpChannel } from "@/lib/types";
 
 export async function POST(req: Request) {
@@ -44,16 +45,27 @@ export async function POST(req: Request) {
         );
       }
 
-      const channel: OtpChannel = body.channel === "email" ? "email" : "whatsapp";
+      if (body.channel === "whatsapp") {
+        return NextResponse.json(
+          { error: "Layanan OTP via WhatsApp sedang dinonaktifkan sementara. Silakan gunakan OTP via Email." },
+          { status: 400 }
+        );
+      }
+
+      if (!targetUser.email) {
+        return NextResponse.json(
+          { error: "Akun ini belum memiliki alamat email terdaftar." },
+          { status: 400 }
+        );
+      }
+
+      const channel: OtpChannel = "email";
       const otpPlain = String(crypto.randomInt(100000, 1000000));
       const otpHash = crypto.createHash("sha256").update(otpPlain).digest("hex");
       const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-      // Kirim OTP terlebih dahulu melalui gateway production (Email SMTP / WhatsApp Gateway)
-      const sendResult =
-        channel === "email"
-          ? await sendOtpEmail(targetUser.email, targetUser.full_name, otpPlain)
-          : await sendOtpWhatsApp(targetUser.phone_wa, targetUser.full_name, otpPlain);
+      // Kirim OTP melalui Email SMTP (OTP via WhatsApp dinonaktifkan sementara)
+      const sendResult = await sendOtpEmail(targetUser.email, targetUser.full_name, otpPlain);
 
       if (!sendResult.ok) {
         return NextResponse.json({ error: sendResult.error }, { status: sendResult.status });
@@ -71,6 +83,7 @@ export async function POST(req: Request) {
 
       await prisma.otpVerification.create({
         data: {
+          id: makeRecordId("OTP"),
           user_id: targetUser.id,
           channel,
           purpose: "reset_password",
@@ -79,15 +92,12 @@ export async function POST(req: Request) {
         },
       });
 
-      const maskedTarget = maskContact(
-        channel,
-        channel === "email" ? targetUser.email : targetUser.phone_wa
-      );
+      const maskedTarget = maskContact("email", targetUser.email);
 
       return NextResponse.json({
         ok: true,
         maskedTarget,
-        message: `Kode OTP 6 digit telah dikirim ke ${channel === "email" ? "Email" : "WhatsApp"} ${maskedTarget} (berlaku 5 menit).`,
+        message: `Kode OTP 6 digit telah dikirim ke Email ${maskedTarget} (berlaku 5 menit).`,
       });
     }
 

@@ -1,4 +1,5 @@
 import { type Prisma } from "@prisma/client";
+import { makeRecordId } from "@/lib/utils";
 import { type PatrolDay } from "@/lib/types";
 import {
   getNextPatrolDateForGroup,
@@ -56,6 +57,7 @@ export async function syncUserPatrolSchedule(
       },
       update: {},
       create: {
+        id: makeRecordId("JDW", targetDate),
         patrol_date: targetDate,
         user_id: params.userId,
         created_by: params.actorId,
@@ -137,6 +139,7 @@ export async function syncAllWeeklyPatrolSchedules(
         },
         update: {},
         create: {
+          id: makeRecordId("JDW", targetDate),
           patrol_date: targetDate,
           user_id: u.id,
           created_by: actorId,

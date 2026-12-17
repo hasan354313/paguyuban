@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { UserCircle, KeyRound, Receipt, QrCode, CheckCircle2, AlertCircle, Eye, EyeOff } from "lucide-react";
+import { UserCircle, KeyRound, Receipt, QrCode, CheckCircle2, AlertCircle, Eye, EyeOff, Pencil } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
@@ -12,8 +12,12 @@ import { DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
 import { formatCurrency, formatPeriodMonth, getRoleName, getStatusBadgeColor, getStatusLabel, cn } from "@/lib/utils";
 
 export default function ProfilPage() {
-  const { user } = useAuth();
-  const [channel, setChannel] = useState<"whatsapp" | "email">("whatsapp");
+  const { user, updateUserState } = useAuth();
+  const [channel] = useState<"email">("email");
+  const [isEditingEmail, setIsEditingEmail] = useState(false);
+  const [emailDraft, setEmailDraft] = useState("");
+  const [isSavingEmail, setIsSavingEmail] = useState(false);
+  const [emailMsg, setEmailMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -54,7 +58,7 @@ export default function ProfilPage() {
       setOtpSent(true);
       setOtpInfoMsg(
         data.message ||
-          `Kode OTP 6 digit telah dikirim via ${channel === "whatsapp" ? "WhatsApp" : "Email"} (berlaku 5 menit).`
+          "Kode OTP 6 digit telah dikirim via Email (berlaku 5 menit)."
       );
     } catch {
       setOtpError("Tidak dapat terhubung ke server untuk mengirim OTP.");
@@ -116,6 +120,45 @@ export default function ProfilPage() {
     }
   };
 
+  const handleSaveEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSavingEmail) return;
+    setEmailMsg(null);
+    const clean = emailDraft.trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      setEmailMsg({ type: "error", text: "Masukkan alamat email yang valid (contoh: nama@gmail.com)." });
+      return;
+    }
+
+    setIsSavingEmail(true);
+    try {
+      const res = await fetch("/api/auth/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: clean }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEmailMsg({ type: "error", text: data.error || "Gagal memperbarui alamat email." });
+        return;
+      }
+      if (data.user) {
+        updateUserState(data.user);
+      }
+      setIsEditingEmail(false);
+      setOtpSent(false);
+      setOtpInfoMsg(null);
+      setEmailMsg({
+        type: "success",
+        text: `Email berhasil diperbarui menjadi ${clean} (tersinkron ke Data Warga Ketua & OTP).`,
+      });
+    } catch {
+      setEmailMsg({ type: "error", text: "Tidak dapat terhubung ke server." });
+    } finally {
+      setIsSavingEmail(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
@@ -145,9 +188,60 @@ export default function ProfilPage() {
               <span className="text-muted-foreground">Jabatan Aktif</span>
               <span className="font-semibold text-primary">{user ? getRoleName(user.role) : "-"}</span>
             </div>
-            <div className="flex justify-between border-b border-border pb-2">
-              <span className="text-muted-foreground">Email</span>
-              <span>{user?.email}</span>
+            <div className="border-b border-border pb-2 space-y-2">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-muted-foreground">Email (OTP)</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-medium break-all text-right">{user?.email || "-"}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs shrink-0"
+                    onClick={() => {
+                      setEmailDraft(user?.email || "");
+                      setEmailMsg(null);
+                      setIsEditingEmail((prev) => !prev);
+                    }}
+                  >
+                    <Pencil className="w-3 h-3" /> {isEditingEmail ? "Batal" : "Ubah"}
+                  </Button>
+                </div>
+              </div>
+
+              {emailMsg && (
+                <div
+                  className={cn(
+                    "rounded-lg p-2.5 text-xs flex items-center gap-2 border",
+                    emailMsg.type === "success"
+                      ? "bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800 text-green-800 dark:text-green-200"
+                      : "bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200"
+                  )}
+                >
+                  {emailMsg.type === "success" ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-green-600" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-red-600" />
+                  )}
+                  <span>{emailMsg.text}</span>
+                </div>
+              )}
+
+              {isEditingEmail && (
+                <form onSubmit={handleSaveEmail} className="flex flex-col sm:flex-row gap-2 pt-1">
+                  <Input
+                    type="email"
+                    required
+                    placeholder="contoh: warga@gmail.com"
+                    className="h-9 text-xs flex-1"
+                    value={emailDraft}
+                    onChange={(e) => setEmailDraft(e.target.value)}
+                  />
+                  <Button type="submit" size="sm" className="h-9 shrink-0" disabled={isSavingEmail}>
+                    {isSavingEmail ? "Menyimpan..." : "Simpan Email"}
+                  </Button>
+                </form>
+              )}
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">No. WhatsApp</span>
@@ -182,21 +276,8 @@ export default function ProfilPage() {
               </div>
             )}
 
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={channel === "whatsapp" ? "default" : "outline"}
-                onClick={() => setChannel("whatsapp")}
-              >
-                Via WhatsApp
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={channel === "email" ? "default" : "outline"}
-                onClick={() => setChannel("email")}
-              >
+            <div className="flex items-center gap-2">
+              <Button type="button" size="sm" variant="default">
                 Via Email
               </Button>
             </div>
@@ -210,7 +291,7 @@ export default function ProfilPage() {
             >
               {isSendingOtp
                 ? "Mengirim Kode OTP..."
-                : `Kirim Kode OTP ke ${channel === "whatsapp" ? user?.phone_wa || "-" : user?.email || "-"}`}
+                : `Kirim Kode OTP ke ${user?.email || "-"}`}
             </Button>
 
             {otpSent && (

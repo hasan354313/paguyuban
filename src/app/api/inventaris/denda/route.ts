@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
+import { makeRecordId } from "@/lib/utils";
 
 export async function GET() {
   try {
@@ -131,6 +132,7 @@ export async function PATCH(req: Request) {
 
       const cashTxn = await tx.cashTransaction.create({
         data: {
+          id: makeRecordId("TXN", today),
           category_id: 4, // Denda Keterlambatan / Kerusakan
           type: "income",
           amount: existing.damage_fee,

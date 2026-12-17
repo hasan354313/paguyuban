@@ -77,10 +77,16 @@ export default function IuranWargaPage() {
     .sort((a, b) => b.localeCompare(a));
 
   // Kewajiban khusus rumah warga yang sedang login
+  const getKasAmt = (b: DuesBill) => b.kas_amount ?? DUES_BREAKDOWN.kas_warga;
+  const getCleanAmt = (b: DuesBill) =>
+    b.cleanliness_amount ?? Math.max(0, b.amount - getKasAmt(b));
+
   const myHouse = user?.house || housesList.find((h) => h.id === user?.house_id);
   const myBills = bills.filter((b) => b.house_id === user?.house_id);
   const myUnpaidBills = myBills.filter((b) => b.status === "unpaid");
-  const myTotalDue = myUnpaidBills.length * DUES_BREAKDOWN.total;
+  const myTotalDue = myUnpaidBills.reduce((sum, b) => sum + b.amount, 0);
+  const myTotalKasDue = myUnpaidBills.reduce((sum, b) => sum + getKasAmt(b), 0);
+  const myTotalCleanDue = myUnpaidBills.reduce((sum, b) => sum + getCleanAmt(b), 0);
 
   // Filter daftar master (untuk pengurus semua rumah, untuk warga fokus rumah sendiri)
   const filteredBills = bills.filter((b) => {
@@ -105,11 +111,38 @@ export default function IuranWargaPage() {
     return true;
   });
 
-  const paidCount = filteredBills.filter((b) => b.status === "paid").length;
+  const paidBills = filteredBills.filter((b) => b.status === "paid");
+  const paidCount = paidBills.length;
   const unpaidCount = filteredBills.filter((b) => b.status === "unpaid").length;
-  const totalCollected = filteredBills.filter((b) => b.status === "paid").reduce((s, b) => s + b.amount, 0);
-  const totalKasCollected = paidCount * DUES_BREAKDOWN.kas_warga;
-  const totalCleanCollected = paidCount * DUES_BREAKDOWN.kebersihan;
+  const totalCollected = paidBills.reduce((s, b) => s + b.amount, 0);
+  const totalKasCollected = paidBills.reduce((s, b) => s + getKasAmt(b), 0);
+  const totalCleanCollected = paidBills.reduce((s, b) => s + getCleanAmt(b), 0);
+
+  const handleToggleCleanliness = async (houseId: string, nextSubscribed: boolean) => {
+    if (!canEdit) return;
+    try {
+      const res = await fetch("/api/kas/iuran", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle_cleanliness",
+          house_id: houseId,
+          cleanliness_subscribed: nextSubscribed,
+        }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.house) {
+        setHousesList((prev) => prev.map((h) => (h.id === houseId ? data.house : h)));
+      }
+      if (Array.isArray(data.bills)) {
+        const updatedMap = new Map<string, DuesBill>(
+          data.bills.map((b: DuesBill) => [b.id, b])
+        );
+        setBills((prev) => prev.map((b) => updatedMap.get(b.id) || b));
+      }
+    } catch {}
+  };
 
   const handleMarkPaid = async (billId: string) => {
     try {
@@ -149,8 +182,8 @@ export default function IuranWargaPage() {
     billId.toUpperCase().replace(/^DUES(?:-HOUSE)?/i, "BTT");
 
   const buildReceiptText = (bill: DuesBill, house?: House) => {
-    const kasAmt = DUES_BREAKDOWN.kas_warga;
-    const cleanAmt = DUES_BREAKDOWN.kebersihan;
+    const kasAmt = getKasAmt(bill);
+    const cleanAmt = getCleanAmt(bill);
     const paidDateText = bill.paid_at ? formatDate(bill.paid_at) : "-";
     return [
       "*KWITANSI DIGITAL PEMBAYARAN IURAN*",
@@ -164,8 +197,8 @@ export default function IuranWargaPage() {
       `Tgl Bayar    : ${paidDateText}`,
       "─────────────────────────",
       "*Rincian Pembayaran:*",
-      `• Uang Kas Warga  : ${formatCurrency(kasAmt)}`,
-      `• Uang Kebersihan : ${formatCurrency(cleanAmt)}`,
+      `• Uang Kas Warga (Wajib) : ${formatCurrency(kasAmt)}`,
+      `• Langganan Kebersihan   : ${cleanAmt > 0 ? formatCurrency(cleanAmt) : "Tidak Berlangganan (Rp 0)"}`,
       "─────────────────────────",
       `*Total Dibayar : ${formatCurrency(bill.amount)}*`,
       "*Status        : LUNAS ✅*",
@@ -192,17 +225,24 @@ export default function IuranWargaPage() {
 
   const buildKuitansiDataForBill = (bill: DuesBill, house?: House): KuitansiData => {
     const pReceiver = bill.received_by ? mockUsers.find((u) => u.id === bill.received_by) : undefined;
+    const kasAmt = getKasAmt(bill);
+    const cleanAmt = getCleanAmt(bill);
     return {
       receiptNumber: formatReceiptNo(bill.id),
       receiptDate: (bill.paid_at ? formatDate(bill.paid_at) : formatDate(new Date())).toUpperCase(),
       receivedFromName: house?.head_of_family || "Warga Perumahan",
       receivedFromAddress: `Blok ${house?.block_number || "-"}, Perumahan Bukit Tentrem`,
       amount: bill.amount,
-      purpose: `Pembayaran Iuran Bulanan ${APP_NAME} periode ${formatPeriodMonth(
-        bill.period_month
-      )} (Uang Kas Warga ${formatCurrency(DUES_BREAKDOWN.kas_warga)} + Uang Kebersihan ${formatCurrency(
-        DUES_BREAKDOWN.kebersihan
-      )}).`,
+      purpose:
+        cleanAmt > 0
+          ? `Pembayaran Iuran Bulanan ${APP_NAME} periode ${formatPeriodMonth(
+              bill.period_month
+            )} (Uang Kas Warga ${formatCurrency(kasAmt)} + Langganan Kebersihan ${formatCurrency(
+              cleanAmt
+            )}).`
+          : `Pembayaran Iuran Wajib Kas Warga ${APP_NAME} periode ${formatPeriodMonth(
+              bill.period_month
+            )} (${formatCurrency(kasAmt)}, Tanpa Langganan Kebersihan).`,
       receiverName: pReceiver?.full_name || user?.full_name || "Bendahara Paguyuban",
       receiverRole: pReceiver
         ? getRoleName(pReceiver.role)
@@ -303,11 +343,12 @@ export default function IuranWargaPage() {
           <Info className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
           <div>
             <p className="text-sm font-semibold text-blue-900 dark:text-blue-100">
-              Ketentuan Nominal Iuran Bulanan: {formatCurrency(DUES_BREAKDOWN.total)} / bulan
+              Ketentuan Iuran Bulanan: Kas Warga Wajib {formatCurrency(DUES_BREAKDOWN.kas_warga)} / bulan
             </p>
             <p className="text-xs text-blue-700 dark:text-blue-300 mt-0.5">
-              Rincian: <strong>{formatCurrency(DUES_BREAKDOWN.kas_warga)}</strong> Uang Kas Warga +{" "}
-              <strong>{formatCurrency(DUES_BREAKDOWN.kebersihan)}</strong> Uang Kebersihan
+              Rincian: <strong>{formatCurrency(DUES_BREAKDOWN.kas_warga)}</strong> Kas Warga (Wajib Semua Warga) +{" "}
+              <strong>{formatCurrency(DUES_BREAKDOWN.kebersihan)}</strong> Langganan Kebersihan (Opsional, Total{" "}
+              <strong>{formatCurrency(DUES_BREAKDOWN.total)}</strong> jika berlangganan)
             </p>
           </div>
         </div>
@@ -336,7 +377,7 @@ export default function IuranWargaPage() {
             </div>
             <CardDescription>
               {myUnpaidBills.length > 0
-                ? `Rincian total: ${formatCurrency(myUnpaidBills.length * DUES_BREAKDOWN.kas_warga)} Kas Warga + ${formatCurrency(myUnpaidBills.length * DUES_BREAKDOWN.kebersihan)} Kebersihan`
+                ? `Rincian total: ${formatCurrency(myTotalKasDue)} Kas Warga + ${formatCurrency(myTotalCleanDue)} Kebersihan`
                 : "Terima kasih atas partisipasi Anda membayar iuran tepat waktu."}
             </CardDescription>
           </CardHeader>
@@ -348,7 +389,10 @@ export default function IuranWargaPage() {
                     <div>
                       <p className="text-sm font-semibold">{formatPeriodMonth(b.period_month)}</p>
                       <p className="text-xs text-muted-foreground">
-                        Kas {formatCurrency(DUES_BREAKDOWN.kas_warga)} + Kebersihan {formatCurrency(DUES_BREAKDOWN.kebersihan)}
+                        Kas {formatCurrency(getKasAmt(b))} +{" "}
+                        {getCleanAmt(b) > 0
+                          ? `Kebersihan ${formatCurrency(getCleanAmt(b))}`
+                          : "Tanpa Kebersihan"}
                       </p>
                     </div>
                     <span className="text-sm font-bold text-red-600">{formatCurrency(b.amount)}</span>
@@ -479,8 +523,8 @@ export default function IuranWargaPage() {
                 <tr className="border-b border-border text-left text-muted-foreground">
                   <th className="pb-3 font-medium">{isWarga ? "Periode" : "Blok"}</th>
                   <th className="pb-3 font-medium">Kepala Keluarga</th>
-                  <th className="pb-3 font-medium">Kas Warga</th>
-                  <th className="pb-3 font-medium">Kebersihan</th>
+                  <th className="pb-3 font-medium">Kas (Wajib)</th>
+                  <th className="pb-3 font-medium">Langganan Kebersihan</th>
                   <th className="pb-3 font-medium">Total</th>
                   <th className="pb-3 font-medium">Status</th>
                   <th className="pb-3 font-medium text-right">Aksi</th>
@@ -489,14 +533,33 @@ export default function IuranWargaPage() {
               <tbody className="divide-y divide-border">
                 {filteredBills.map((bill) => {
                   const house = bill.house || housesList.find((h) => h.id === bill.house_id);
+                  const kasAmt = getKasAmt(bill);
+                  const cleanAmt = getCleanAmt(bill);
+                  const isSubscribed = house ? house.cleanliness_subscribed !== false : cleanAmt > 0;
                   return (
                     <tr key={bill.id} className="hover:bg-muted/50">
                       <td className="py-3 font-semibold">
                         {isWarga ? formatPeriodMonth(bill.period_month) : house?.block_number}
                       </td>
                       <td className="py-3">{house?.head_of_family}</td>
-                      <td className="py-3 text-muted-foreground">{formatCurrency(DUES_BREAKDOWN.kas_warga)}</td>
-                      <td className="py-3 text-muted-foreground">{formatCurrency(DUES_BREAKDOWN.kebersihan)}</td>
+                      <td className="py-3 text-muted-foreground">{formatCurrency(kasAmt)}</td>
+                      <td className="py-3">
+                        <div className="flex items-center gap-2">
+                          {canEdit && house && (
+                            <input
+                              type="checkbox"
+                              checked={isSubscribed}
+                              title="Centang jika warga ini berlangganan kebersihan (Rp 40.000/bulan)"
+                              aria-label={`Langganan kebersihan ${house.block_number}`}
+                              onChange={(e) => handleToggleCleanliness(house.id, e.target.checked)}
+                              className="h-4 w-4 rounded border-input cursor-pointer accent-primary"
+                            />
+                          )}
+                          <span className={cn("text-xs", cleanAmt > 0 ? "text-muted-foreground" : "text-muted-foreground/70 italic")}>
+                            {cleanAmt > 0 ? formatCurrency(cleanAmt) : "Rp 0 (Tidak)"}
+                          </span>
+                        </div>
+                      </td>
                       <td className="py-3 font-semibold">{formatCurrency(bill.amount)}</td>
                       <td className="py-3">
                         <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium", getStatusBadgeColor(bill.status))}>
