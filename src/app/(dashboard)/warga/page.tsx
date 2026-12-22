@@ -12,7 +12,7 @@ import { type House, type HouseStatus, type PatrolDay, type User } from "@/lib/t
 import { cn, getStatusBadgeColor, getStatusLabel, generateId, generateUsername, formatBlockNumber, parseBlockNumber, formatDate } from "@/lib/utils";
 
 export default function DataWargaPage() {
-  const { user, hasPermission } = useAuth();
+  const { user, hasPermission, updateUserState } = useAuth();
   const canManage = hasPermission("warga", "create");
   const isKetua = user?.role === "ketua";
 
@@ -307,8 +307,15 @@ export default function DataWargaPage() {
         setHouses((prev) => prev.map((h) => (h.id === editingHouse.id ? data.house : h)));
         if (data.user) {
           setUsers((prev) => prev.map((u) => (u.id === data.user.id ? data.user : u)));
+          if (user && data.user.id === user.id) {
+            updateUserState(data.user);
+          }
         }
-        setSuccessMsg(`Data warga Blok ${data.house.block_number} (${data.house.head_of_family}) berhasil diperbarui.`);
+        setSuccessMsg(
+          `Data warga Blok ${data.house.block_number} (${data.house.head_of_family}) berhasil diperbarui${
+            data.user ? ` • Username login: ${data.user.username}` : ""
+          }.`
+        );
         setEditingHouse(null);
       }
     } catch {
@@ -532,6 +539,17 @@ export default function DataWargaPage() {
                     onChange={(e) => setEditName(e.target.value)}
                     className="mt-1"
                   />
+                  {getHouseAccount(editingHouse.id) && (
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      Username login otomatis:{" "}
+                      <code className="font-mono font-semibold text-foreground">
+                        {generateUsername(
+                          editName,
+                          formatBlockNumber(editBlockLetter, editHouseNumber) || editingHouse.block_number
+                        )}
+                      </code>
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="text-xs font-medium text-muted-foreground">No. WhatsApp</label>

@@ -152,11 +152,13 @@ export function generateId(): string {
 }
 
 export function generateUsername(fullName: string, blockNumber: string): string {
-  const cleanName = fullName
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s]/g, "")
-    .replace(/\s+/g, ".");
+  const cleanName =
+    fullName
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9\s]/g, "")
+      .replace(/\s+/g, ".")
+      .replace(/^\.+|\.+$/g, "") || "warga";
   const cleanBlock = blockNumber
     .toLowerCase()
     .trim()

@@ -3,18 +3,20 @@
 import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Save, Package, AlertCircle, CheckCircle2, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Save, Package, AlertCircle, CheckCircle2, ShieldAlert, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
 import { mockInventoryItems } from "@/lib/mock-data";
+import { DeleteInventoryDialog } from "@/components/inventaris/delete-inventory-dialog";
 
 function EditInventarisForm() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { user, hasPermission } = useAuth();
   const canEdit = hasPermission("inventaris", "edit");
+  const canDelete = hasPermission("inventaris", "delete");
 
   const itemId = params?.id;
   const fallbackItem = mockInventoryItems.find((i) => i.id === itemId);
@@ -28,6 +30,8 @@ function EditInventarisForm() {
   const [rentalFee, setRentalFee] = useState(String(fallbackItem?.rental_fee ?? 0));
 
   const [isLoading, setIsLoading] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -118,6 +122,34 @@ function EditInventarisForm() {
     setTimeout(() => {
       router.push("/inventaris");
     }, 900);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!canDelete || !itemId) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`/api/inventaris/${encodeURIComponent(itemId)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Gagal menghapus aset inventaris.");
+        setShowDeleteModal(false);
+        return;
+      }
+      setShowDeleteModal(false);
+      setSuccessMsg(`Aset ${assetCode} — ${name} berhasil dihapus permanen.`);
+      setTimeout(() => {
+        router.push("/inventaris");
+      }, 700);
+    } catch {
+      setErrorMsg("Terjadi kesalahan saat menghubungi server.");
+      setShowDeleteModal(false);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   if (notFound) {
@@ -269,20 +301,45 @@ function EditInventarisForm() {
               />
             </div>
 
-            <div className="md:col-span-2 flex justify-end gap-2 pt-2 border-t border-border">
-              <Link href="/inventaris">
-                <Button type="button" variant="outline">Batal</Button>
-              </Link>
-              {canEdit && (
-                <Button type="submit" disabled={isLoading}>
-                  <Save className="w-4 h-4" />
-                  {isLoading ? "Menyimpan..." : "Simpan Perubahan"}
-                </Button>
-              )}
+            <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
+              <div>
+                {canDelete && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={isLoading || isDeleting}
+                    onClick={() => setShowDeleteModal(true)}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Hapus Aset
+                  </Button>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Link href="/inventaris">
+                  <Button type="button" variant="outline">Batal</Button>
+                </Link>
+                {canEdit && (
+                  <Button type="submit" disabled={isLoading || isDeleting}>
+                    <Save className="w-4 h-4" />
+                    {isLoading ? "Menyimpan..." : "Simpan Perubahan"}
+                  </Button>
+                )}
+              </div>
             </div>
           </form>
         </CardContent>
       </Card>
+
+      {showDeleteModal && canDelete && (
+        <DeleteInventoryDialog
+          assetCode={assetCode || itemId || ""}
+          name={name || "Aset Inventaris"}
+          isDeleting={isDeleting}
+          onCancel={() => setShowDeleteModal(false)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
     </div>
   );
 }

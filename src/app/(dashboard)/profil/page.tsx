@@ -9,11 +9,15 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
 import { mockDuesBills, mockHouses, mockJimpitanLogs } from "@/lib/mock-data";
 import { DEFAULT_WARGA_PASSWORD } from "@/lib/constants";
-import { formatCurrency, formatPeriodMonth, getRoleName, getStatusBadgeColor, getStatusLabel, cn } from "@/lib/utils";
+import { formatCurrency, formatPeriodMonth, generateUsername, getRoleName, getStatusBadgeColor, getStatusLabel, cn } from "@/lib/utils";
 
 export default function ProfilPage() {
   const { user, updateUserState } = useAuth();
   const [channel] = useState<"email">("email");
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [isSavingName, setIsSavingName] = useState(false);
+  const [nameMsg, setNameMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isEditingEmail, setIsEditingEmail] = useState(false);
   const [emailDraft, setEmailDraft] = useState("");
   const [isSavingEmail, setIsSavingEmail] = useState(false);
@@ -120,6 +124,43 @@ export default function ProfilPage() {
     }
   };
 
+  const handleSaveName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSavingName) return;
+    setNameMsg(null);
+    const clean = nameDraft.trim().replace(/\s+/g, " ");
+    if (clean.length < 2 || clean.length > 100) {
+      setNameMsg({ type: "error", text: "Nama lengkap minimal 2 karakter." });
+      return;
+    }
+
+    setIsSavingName(true);
+    try {
+      const res = await fetch("/api/auth/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ full_name: clean }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setNameMsg({ type: "error", text: data.error || "Gagal memperbarui nama warga." });
+        return;
+      }
+      if (data.user) {
+        updateUserState(data.user);
+      }
+      setIsEditingName(false);
+      setNameMsg({
+        type: "success",
+        text: `Nama berhasil diperbarui menjadi ${data.user?.full_name || clean}. Username login baru: ${data.user?.username || "-"}`,
+      });
+    } catch {
+      setNameMsg({ type: "error", text: "Tidak dapat terhubung ke server." });
+    } finally {
+      setIsSavingName(false);
+    }
+  };
+
   const handleSaveEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSavingEmail) return;
@@ -176,9 +217,75 @@ export default function ProfilPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
-            <div className="flex justify-between border-b border-border pb-2">
-              <span className="text-muted-foreground">Nama Lengkap</span>
-              <span className="font-semibold">{user?.full_name}</span>
+            <div className="border-b border-border pb-2 space-y-2">
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-muted-foreground">Nama Lengkap</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-right">{user?.full_name}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs shrink-0"
+                    onClick={() => {
+                      setNameDraft(user?.full_name || "");
+                      setNameMsg(null);
+                      setIsEditingName((prev) => !prev);
+                    }}
+                  >
+                    <Pencil className="w-3 h-3" /> {isEditingName ? "Batal" : "Ubah"}
+                  </Button>
+                </div>
+              </div>
+
+              {nameMsg && (
+                <div
+                  className={cn(
+                    "rounded-lg p-2.5 text-xs flex items-center gap-2 border",
+                    nameMsg.type === "success"
+                      ? "bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800 text-green-800 dark:text-green-200"
+                      : "bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200"
+                  )}
+                >
+                  {nameMsg.type === "success" ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-green-600" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-red-600" />
+                  )}
+                  <span>{nameMsg.text}</span>
+                </div>
+              )}
+
+              {isEditingName && (
+                <form onSubmit={handleSaveName} className="space-y-2 pt-1">
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <Input
+                      type="text"
+                      required
+                      minLength={2}
+                      placeholder="Masukkan nama lengkap baru..."
+                      className="h-9 text-xs flex-1"
+                      value={nameDraft}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                    />
+                    <Button type="submit" size="sm" className="h-9 shrink-0" disabled={isSavingName}>
+                      {isSavingName ? "Menyimpan..." : "Simpan Nama"}
+                    </Button>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Username login otomatis menjadi:{" "}
+                    <code className="font-mono font-semibold text-foreground">
+                      {generateUsername(nameDraft || user?.full_name || "warga", myHouse?.block_number || "")}
+                    </code>
+                  </p>
+                </form>
+              )}
+            </div>
+            <div className="flex justify-between items-center border-b border-border pb-2 gap-2">
+              <span className="text-muted-foreground">Username Login</span>
+              <code className="font-mono text-xs px-2 py-0.5 rounded bg-secondary text-foreground break-all">
+                {user?.username || "-"}
+              </code>
             </div>
             <div className="flex justify-between border-b border-border pb-2">
               <span className="text-muted-foreground">Blok / No. Rumah</span>

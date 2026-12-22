@@ -3,7 +3,8 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
 import { DEFAULT_WARGA_PASSWORD, calculateDuesAmounts } from "@/lib/constants";
-import { generateUsername, makeHouseId, makeUserId, makeDuesId, generateQrToken, formatBlockNumber } from "@/lib/utils";
+import { makeHouseId, makeUserId, makeDuesId, generateQrToken, formatBlockNumber } from "@/lib/utils";
+import { resolveUniqueUsername, syncHouseIdentityInMeetings } from "@/lib/identity-sync";
 import { getCurrentPeriodMonth, getPeriodMonthsRange } from "@/lib/dues-sync";
 import { syncHousePatrolSchedules } from "@/lib/patrol-sync";
 import { type HouseStatus, type PatrolDay } from "@/lib/types";
@@ -143,7 +144,7 @@ export async function POST(req: Request) {
 
       let createdUser = null;
       if (create_account && actor.role === "ketua") {
-        const username = generateUsername(cleanName, cleanBlock);
+        const username = await resolveUniqueUsername(tx, cleanName, cleanBlock);
         const passwordHash = await bcrypt.hash(DEFAULT_WARGA_PASSWORD, 10);
         const userId = makeUserId(cleanBlock, 1);
         createdUser = await tx.user.create({
@@ -303,7 +304,7 @@ export async function PATCH(req: Request) {
       }
 
       const linkedResidentUser = await prisma.user.findFirst({
-        where: { house_id: existingHouse.id, id: { not: "usr-admin-scan" } },
+        where: { house_id: existingHouse.id },
         orderBy: { created_at: "asc" },
       });
 
@@ -401,10 +402,31 @@ export async function PATCH(req: Request) {
           actorId: actor.id,
         });
 
+        if (cleanName !== existingHouse.head_of_family || cleanBlock !== existingHouse.block_number) {
+          await syncHouseIdentityInMeetings(tx, {
+            houseId: existingHouse.id,
+            oldName: existingHouse.head_of_family,
+            newName: cleanName,
+            newBlock: cleanBlock,
+          });
+        }
+
         let updatedResidentUser = null;
         if (linkedResidentUser) {
-          const userUpdateData: { full_name?: string; phone_wa?: string; email?: string } = {
+          const nextUsername = await resolveUniqueUsername(
+            tx,
+            cleanName,
+            cleanBlock,
+            linkedResidentUser.id
+          );
+          const userUpdateData: {
+            full_name: string;
+            username: string;
+            phone_wa?: string;
+            email?: string;
+          } = {
             full_name: cleanName,
+            username: nextUsername,
           };
           if (cleanPhone) userUpdateData.phone_wa = cleanPhone;
           if (cleanEditEmail) userUpdateData.email = cleanEditEmail;
@@ -430,6 +452,7 @@ export async function PATCH(req: Request) {
             phone_wa: existingHouse.phone_wa,
             status: existingHouse.status,
             patrol_group: existingHouse.patrol_group,
+            ...(linkedResidentUser ? { username: linkedResidentUser.username } : {}),
           },
           newValues: {
             block_number: updated.house.block_number,
@@ -437,6 +460,7 @@ export async function PATCH(req: Request) {
             phone_wa: updated.house.phone_wa,
             status: updated.house.status,
             patrol_group: updated.house.patrol_group,
+            ...(updated.user ? { username: updated.user.username } : {}),
           },
         });
       } catch (auditErr) {
@@ -476,7 +500,9 @@ export async function PATCH(req: Request) {
 
       const existingUsersCount = await prisma.user.count({ where: { house_id: house.id } });
       const userId = makeUserId(house.block_number, existingUsersCount + 1);
-      const username = generateUsername(house.head_of_family, house.block_number);
+      const username = await prisma.$transaction((tx) =>
+        resolveUniqueUsername(tx, house.head_of_family, house.block_number)
+      );
       const passwordHash = await bcrypt.hash(DEFAULT_WARGA_PASSWORD, 10);
       const newUser = await prisma.user.create({
         data: {

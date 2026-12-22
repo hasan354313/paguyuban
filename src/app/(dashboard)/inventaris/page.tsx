@@ -2,27 +2,33 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { Package, Plus, Search, ArrowLeftRight, MapPin, Pencil } from "lucide-react";
+import { Package, Plus, Search, ArrowLeftRight, MapPin, Pencil, Trash2, AlertCircle, CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
 import { mockInventoryItems } from "@/lib/mock-data";
 import { type InventoryItem } from "@/lib/types";
-import { formatCurrency, generateId } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
+import { DeleteInventoryDialog } from "@/components/inventaris/delete-inventory-dialog";
 
 export default function InventarisKatalogPage() {
   const { hasPermission } = useAuth();
   const canCreate = hasPermission("inventaris", "create");
   const canEdit = hasPermission("inventaris", "edit");
+  const canDelete = hasPermission("inventaris", "delete");
 
   const [items, setItems] = useState<InventoryItem[]>(mockInventoryItems);
+  const [deletingItem, setDeletingItem] = useState<InventoryItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/inventaris")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (data?.items?.length) setItems(data.items);
+        if (Array.isArray(data?.items)) setItems(data.items);
       })
       .catch(() => {});
   }, []);
@@ -44,6 +50,8 @@ export default function InventarisKatalogPage() {
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
     const qty = parseInt(totalQty, 10) || 1;
     try {
       const res = await fetch("/api/inventaris", {
@@ -57,36 +65,49 @@ export default function InventarisKatalogPage() {
           rental_fee: parseInt(rentalFee, 10) || 0,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.item) {
-          setItems((prev) => [data.item, ...prev]);
-          setShowForm(false);
-          setCode("");
-          setName("");
-          setTotalQty("1");
-          setRentalFee("0");
-          return;
-        }
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Gagal menambah aset inventaris.");
+        return;
       }
-    } catch {}
+      if (data.item) {
+        setItems((prev) => [data.item, ...prev]);
+        setShowForm(false);
+        setCode("");
+        setName("");
+        setTotalQty("1");
+        setRentalFee("0");
+        setSuccessMsg(`Aset ${data.item.asset_code} — ${data.item.name} berhasil ditambahkan.`);
+      }
+    } catch {
+      setErrorMsg("Gagal terhubung ke server saat menambah aset.");
+    }
+  };
 
-    const newItem: InventoryItem = {
-      id: `inv-${generateId()}`,
-      asset_code: code.toUpperCase(),
-      name,
-      total_qty: qty,
-      available_qty: qty,
-      damaged_qty: 0,
-      location,
-      rental_fee: parseInt(rentalFee, 10) || 0,
-    };
-    setItems((prev) => [newItem, ...prev]);
-    setShowForm(false);
-    setCode("");
-    setName("");
-    setTotalQty("1");
-    setRentalFee("0");
+  const handleConfirmDelete = async () => {
+    if (!deletingItem || !canDelete) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`/api/inventaris/${encodeURIComponent(deletingItem.id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || "Gagal menghapus aset inventaris.");
+        setDeletingItem(null);
+        return;
+      }
+      setItems((prev) => prev.filter((item) => item.id !== deletingItem.id));
+      setSuccessMsg(`Aset ${deletingItem.asset_code} — ${deletingItem.name} berhasil dihapus permanen.`);
+      setDeletingItem(null);
+    } catch {
+      setErrorMsg("Terjadi kesalahan saat menghubungi server.");
+      setDeletingItem(null);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -148,6 +169,20 @@ export default function InventarisKatalogPage() {
         </Card>
       )}
 
+      {errorMsg && (
+        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 rounded-xl p-4 flex items-center gap-2 text-sm">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {successMsg && (
+        <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-800 dark:text-green-200 rounded-xl p-4 flex items-center gap-2 text-sm">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
       {/* Search */}
       <div className="relative w-full sm:w-72">
         <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
@@ -193,14 +228,14 @@ export default function InventarisKatalogPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <span className="text-xs text-muted-foreground">
                   Biaya Sewa:{" "}
                   <strong className="text-foreground">
                     {item.rental_fee > 0 ? formatCurrency(item.rental_fee) : "Gratis"}
                   </strong>
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {canEdit && (
                     <Link href={`/inventaris/${item.id}/edit`}>
                       <Button size="sm" variant="ghost" title="Edit data inventaris">
@@ -208,6 +243,22 @@ export default function InventarisKatalogPage() {
                         Edit
                       </Button>
                     </Link>
+                  )}
+                  {canDelete && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setSuccessMsg(null);
+                        setDeletingItem(item);
+                      }}
+                      title="Hapus aset inventaris"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Hapus
+                    </Button>
                   )}
                   <Link href={`/inventaris/peminjaman?item=${item.id}`}>
                     <Button size="sm" variant="outline" disabled={item.available_qty === 0}>
@@ -220,6 +271,16 @@ export default function InventarisKatalogPage() {
           </Card>
         ))}
       </div>
+
+      {deletingItem && canDelete && (
+        <DeleteInventoryDialog
+          assetCode={deletingItem.asset_code}
+          name={deletingItem.name}
+          isDeleting={isDeleting}
+          onCancel={() => setDeletingItem(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
     </div>
   );
 }
