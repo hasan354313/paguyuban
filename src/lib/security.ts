@@ -3,6 +3,7 @@ import crypto from "crypto";
 function getSessionSecret(): string {
   const base =
     process.env.SESSION_SECRET ||
+    process.env.AUTH_SECRET ||
     process.env.DATABASE_URL ||
     "paguyuban-patrem-local-dev-secret-change-in-prod";
   return crypto

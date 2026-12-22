@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { execSync } from "child_process";
 import bcrypt from "bcryptjs";
 import {
   mockHouses,
@@ -38,9 +39,17 @@ function toMySqlDate(iso: string | null | undefined): string {
   return `'${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}'`;
 }
 
+function generateDdlFromSchema(): string {
+  const raw = execSync(
+    "npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script",
+    { cwd: process.cwd(), encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }
+  );
+  const startIdx = raw.indexOf("-- CreateTable");
+  return startIdx >= 0 ? raw.slice(startIdx).trim() : raw.trim();
+}
+
 async function run() {
-  const ddlPath = path.join(process.cwd(), "prisma", "schema_ddl.sql");
-  const ddl = fs.readFileSync(ddlPath, "utf-8");
+  const ddl = generateDdlFromSchema();
   const defaultHash = await bcrypt.hash(DEFAULT_WARGA_PASSWORD, 10);
 
   const lines: string[] = [
@@ -64,8 +73,10 @@ async function run() {
 
   lines.push("", "-- 2. Houses");
   for (const h of mockHouses) {
+    const joinedAt = h.joined_at ?? "2024-06-01";
+    const cleanlinessSubscribed = h.cleanliness_subscribed ?? true;
     lines.push(
-      `INSERT IGNORE INTO \`houses\` (\`id\`, \`block_number\`, \`head_of_family\`, \`qr_token\`, \`status\`, \`phone_wa\`, \`patrol_group\`) VALUES (${esc(h.id)}, ${esc(h.block_number)}, ${esc(h.head_of_family)}, ${esc(h.qr_token)}, ${esc(h.status)}, ${esc(h.phone_wa || null)}, ${esc(h.patrol_group ?? null)});`
+      `INSERT IGNORE INTO \`houses\` (\`id\`, \`block_number\`, \`head_of_family\`, \`qr_token\`, \`status\`, \`phone_wa\`, \`patrol_group\`, \`joined_at\`, \`cleanliness_subscribed\`) VALUES (${esc(h.id)}, ${esc(h.block_number)}, ${esc(h.head_of_family)}, ${esc(h.qr_token)}, ${esc(h.status)}, ${esc(h.phone_wa || null)}, ${esc(h.patrol_group ?? null)}, ${esc(joinedAt)}, ${esc(cleanlinessSubscribed)});`
     );
   }
 

@@ -197,30 +197,54 @@ export default function KasOverviewPage() {
           </Link>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="space-y-3 md:hidden">
+            {transactions.slice(0, 6).map((txn) => (
+              <div key={txn.id} className="rounded-xl border border-border p-3.5 space-y-2 bg-background">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-sm">{txn.description}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {getCategoryName(txn.category_id)} • {formatDate(txn.transaction_date)}
+                    </p>
+                  </div>
+                  <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium shrink-0", getStatusBadgeColor(txn.status))}>
+                    {getStatusLabel(txn.status)}
+                  </span>
+                </div>
+                <p className={cn("text-base font-bold tabular-nums inline-flex items-center gap-1", txn.type === "income" ? "text-green-600" : "text-red-600")}>
+                  {txn.type === "income" ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
+                  {formatCurrency(txn.amount)}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
-                  <th className="pb-3 font-medium">Tanggal</th>
-                  <th className="pb-3 font-medium">Kategori</th>
-                  <th className="pb-3 font-medium">Keterangan</th>
-                  <th className="pb-3 font-medium">Nominal</th>
-                  <th className="pb-3 font-medium">Status</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Tanggal</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Kategori</th>
+                  <th className="pb-3 px-2 font-medium">Keterangan</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Nominal</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {transactions.slice(0, 6).map((txn) => (
                   <tr key={txn.id} className="hover:bg-muted/50">
-                    <td className="py-3 whitespace-nowrap">{formatDate(txn.transaction_date)}</td>
-                    <td className="py-3">{getCategoryName(txn.category_id)}</td>
-                    <td className="py-3 max-w-xs truncate">{txn.description}</td>
-                    <td className={cn("py-3 font-semibold whitespace-nowrap", txn.type === "income" ? "text-green-600" : "text-red-600")}>
+                    <td className="py-3 px-2 whitespace-nowrap">{formatDate(txn.transaction_date)}</td>
+                    <td className="py-3 px-2 whitespace-nowrap">{getCategoryName(txn.category_id)}</td>
+                    <td className="py-3 px-2 max-w-xs truncate">{txn.description}</td>
+                    <td className={cn("py-3 px-2 font-semibold whitespace-nowrap tabular-nums", txn.type === "income" ? "text-green-600" : "text-red-600")}>
                       <span className="inline-flex items-center gap-1">
                         {txn.type === "income" ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
                         {formatCurrency(txn.amount)}
                       </span>
                     </td>
-                    <td className="py-3">
+                    <td className="py-3 px-2 whitespace-nowrap">
                       <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", getStatusBadgeColor(txn.status))}>
                         {getStatusLabel(txn.status)}
                       </span>

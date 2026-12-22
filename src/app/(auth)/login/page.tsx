@@ -3,14 +3,14 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Home, KeyRound, User as UserIcon, Lock, ArrowLeft, Eye, EyeOff,
+  KeyRound, User as UserIcon, Lock, ArrowLeft, Eye, EyeOff,
   AlertCircle, CheckCircle2
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
-import { DEFAULT_WARGA_PASSWORD, APP_NAME, APP_SHORT_NAME, APP_ADDRESS } from "@/lib/constants";
+import { APP_NAME, APP_SHORT_NAME, APP_ADDRESS } from "@/lib/constants";
 import { BrandLogo } from "@/components/brand-logo";
 
 export default function LoginPage() {
@@ -18,8 +18,8 @@ export default function LoginPage() {
   const { login } = useAuth();
 
   const [mode, setMode] = useState<"login" | "forgot">("login");
-  const [identifier, setIdentifier] = useState("budi.santoso.a01");
-  const [password, setPassword] = useState(DEFAULT_WARGA_PASSWORD);
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -40,8 +40,11 @@ export default function LoginPage() {
     try {
       const ok = await login(identifier, password);
       if (ok) {
+        setIdentifier("");
+        setPassword("");
         router.push("/dashboard");
       } else {
+        setPassword("");
         setErrorMsg("Username/Email atau password tidak sesuai. Pastikan akun sudah dibuat oleh Ketua.");
       }
     } catch {
@@ -95,6 +98,8 @@ export default function LoginPage() {
         }
         setSuccessMsg("Password berhasil diperbarui! Silakan login dengan password baru Anda.");
         setMode("login");
+        setIdentifier("");
+        setPassword("");
         setOtpSent(false);
         setOtpCode("");
         setNewPassword("");
@@ -140,13 +145,15 @@ export default function LoginPage() {
 
             {mode === "login" ? (
               <>
-                <form onSubmit={handleLogin} className="space-y-4">
+                <form onSubmit={handleLogin} autoComplete="off" className="space-y-4">
                   <div>
                     <label className="text-xs font-medium text-muted-foreground">Username / Email</label>
                     <div className="relative mt-1">
                       <UserIcon className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
                       <Input
                         type="text"
+                        name="patrem_identifier"
+                        autoComplete="off"
                         required
                         placeholder="Contoh: budi.santoso.a01"
                         className="pl-9"
@@ -162,6 +169,8 @@ export default function LoginPage() {
                       <Lock className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
                       <Input
                         type={showPassword ? "text" : "password"}
+                        name="patrem_password"
+                        autoComplete="new-password"
                         required
                         placeholder="Masukkan password..."
                         className="pl-9 pr-10"
@@ -181,7 +190,7 @@ export default function LoginPage() {
 
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground">
-                      Password default warga: <code className="font-mono font-semibold">{DEFAULT_WARGA_PASSWORD}</code>
+                      Masuk dengan akun warga terdaftar
                     </span>
                     <button
                       type="button"
@@ -274,6 +283,8 @@ export default function LoginPage() {
                   className="w-full"
                   onClick={() => {
                     setMode("login");
+                    setIdentifier("");
+                    setPassword("");
                     setOtpSent(false);
                     setErrorMsg(null);
                     setSuccessMsg(null);

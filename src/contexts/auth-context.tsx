@@ -1,8 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
-import { type User, type UserRole } from "@/lib/types";
-import { mockUsers } from "@/lib/mock-data";
+import { type User } from "@/lib/types";
 import { ROLE_PERMISSIONS } from "@/lib/constants";
 
 interface AuthContextType {
@@ -10,8 +9,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (identifier: string, password: string) => Promise<boolean>;
-  logout: () => void;
-  switchRole: (role: UserRole) => void;
+  logout: () => Promise<void>;
   updateUserState: (updatedUser: User) => void;
   hasPermission: (module: string, action: string) => boolean;
 }
@@ -86,32 +84,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return false;
       }
     } catch {
-      // Fallback ke mock login jika API/DB belum terhubung
+      return false;
     }
 
-    const q = identifier.trim().toLowerCase();
-    const found = mockUsers.find(
-      (u) => u.username.toLowerCase() === q || u.email.toLowerCase() === q
-    );
-    if (found) {
-      setUser(found);
-      localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(found));
-      return true;
-    }
     return false;
   }, []);
 
-  const logout = useCallback(() => {
-    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-    localStorage.removeItem(LOCAL_USER_KEY);
-    setUser(null);
-  }, []);
-
-  const switchRole = useCallback((role: UserRole) => {
-    const found = mockUsers.find((u) => u.role === role);
-    if (found) {
-      setUser(found);
-      localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(found));
+  const logout = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Tetap bersihkan state sesi lokal meski offline
+    } finally {
+      try {
+        localStorage.removeItem(LOCAL_USER_KEY);
+      } catch {}
+      setUser(null);
     }
   }, []);
 
@@ -133,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, isLoading, login, logout, switchRole, updateUserState, hasPermission }}>
+    <AuthContext.Provider value={{ user, isAuthenticated, isLoading, login, logout, updateUserState, hasPermission }}>
       {children}
     </AuthContext.Provider>
   );

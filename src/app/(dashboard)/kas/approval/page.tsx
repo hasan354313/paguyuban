@@ -139,25 +139,46 @@ export default function ApprovalKasPage() {
           <CardTitle className="text-base">Riwayat Persetujuan</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="space-y-3 md:hidden">
+            {historyList.map((txn) => (
+              <div key={txn.id} className="rounded-xl border border-border p-3.5 space-y-2 bg-background">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-sm">{txn.description}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDate(txn.transaction_date)} • Oleh: {getUserName(txn.approved_by)}
+                    </p>
+                  </div>
+                  <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium shrink-0", getStatusBadgeColor(txn.status))}>
+                    {getStatusLabel(txn.status)}
+                  </span>
+                </div>
+                <p className="text-base font-bold text-red-600 tabular-nums">{formatCurrency(txn.amount)}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
-                  <th className="pb-3 font-medium">Tanggal</th>
-                  <th className="pb-3 font-medium">Keterangan</th>
-                  <th className="pb-3 font-medium">Nominal</th>
-                  <th className="pb-3 font-medium">Diproses Oleh</th>
-                  <th className="pb-3 font-medium">Status</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Tanggal</th>
+                  <th className="pb-3 px-2 font-medium">Keterangan</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Nominal</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Diproses Oleh</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {historyList.map((txn) => (
-                  <tr key={txn.id}>
-                    <td className="py-3">{formatDate(txn.transaction_date)}</td>
-                    <td className="py-3">{txn.description}</td>
-                    <td className="py-3 font-semibold text-red-600">{formatCurrency(txn.amount)}</td>
-                    <td className="py-3">{getUserName(txn.approved_by)}</td>
-                    <td className="py-3">
+                  <tr key={txn.id} className="hover:bg-muted/50">
+                    <td className="py-3 px-2 whitespace-nowrap">{formatDate(txn.transaction_date)}</td>
+                    <td className="py-3 px-2">{txn.description}</td>
+                    <td className="py-3 px-2 font-semibold text-red-600 tabular-nums whitespace-nowrap">{formatCurrency(txn.amount)}</td>
+                    <td className="py-3 px-2 whitespace-nowrap">{getUserName(txn.approved_by)}</td>
+                    <td className="py-3 px-2 whitespace-nowrap">
                       <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", getStatusBadgeColor(txn.status))}>
                         {getStatusLabel(txn.status)}
                       </span>

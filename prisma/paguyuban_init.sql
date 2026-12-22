@@ -13,6 +13,8 @@ CREATE TABLE `houses` (
     `status` ENUM('occupied', 'empty') NOT NULL DEFAULT 'occupied',
     `phone_wa` VARCHAR(20) NULL,
     `patrol_group` ENUM('senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu', 'minggu') NULL,
+    `joined_at` CHAR(10) NOT NULL DEFAULT '2024-06-01',
+    `cleanliness_subscribed` BOOLEAN NOT NULL DEFAULT true,
     `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
 
     UNIQUE INDEX `houses_block_number_key`(`block_number`),
@@ -237,6 +239,41 @@ CREATE TABLE `announcements` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
+-- CreateTable
+CREATE TABLE `meeting_notes` (
+    `id` VARCHAR(191) NOT NULL,
+    `meeting_number` INTEGER NOT NULL,
+    `meeting_date` CHAR(10) NOT NULL,
+    `host_house_id` VARCHAR(191) NULL,
+    `host_name` VARCHAR(120) NOT NULL,
+    `summary` TEXT NOT NULL,
+    `created_by` VARCHAR(191) NOT NULL,
+    `approved_by_ketua` VARCHAR(191) NULL,
+    `approved_ketua_at` DATETIME(3) NULL,
+    `approved_by_wakil` VARCHAR(191) NULL,
+    `approved_wakil_at` DATETIME(3) NULL,
+    `status` VARCHAR(30) NOT NULL DEFAULT 'pending',
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL,
+
+    INDEX `meeting_notes_meeting_number_idx`(`meeting_number`),
+    PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- CreateTable
+CREATE TABLE `meeting_attendances` (
+    `id` VARCHAR(191) NOT NULL,
+    `meeting_id` VARCHAR(191) NOT NULL,
+    `house_id` VARCHAR(191) NULL,
+    `participant_name` VARCHAR(100) NOT NULL,
+    `block_number` VARCHAR(20) NOT NULL,
+    `status` VARCHAR(20) NOT NULL,
+    `notes` VARCHAR(200) NULL,
+
+    INDEX `meeting_attendances_meeting_id_idx`(`meeting_id`),
+    PRIMARY KEY (`id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 -- AddForeignKey
 ALTER TABLE `users` ADD CONSTRAINT `users_house_id_fkey` FOREIGN KEY (`house_id`) REFERENCES `houses`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
@@ -309,7 +346,23 @@ ALTER TABLE `announcements` ADD CONSTRAINT `announcements_created_by_fkey` FOREI
 -- AddForeignKey
 ALTER TABLE `announcements` ADD CONSTRAINT `announcements_approved_by_fkey` FOREIGN KEY (`approved_by`) REFERENCES `users`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
 
+-- AddForeignKey
+ALTER TABLE `meeting_notes` ADD CONSTRAINT `meeting_notes_host_house_id_fkey` FOREIGN KEY (`host_house_id`) REFERENCES `houses`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
 
+-- AddForeignKey
+ALTER TABLE `meeting_notes` ADD CONSTRAINT `meeting_notes_created_by_fkey` FOREIGN KEY (`created_by`) REFERENCES `users`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `meeting_notes` ADD CONSTRAINT `meeting_notes_approved_by_ketua_fkey` FOREIGN KEY (`approved_by_ketua`) REFERENCES `users`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `meeting_notes` ADD CONSTRAINT `meeting_notes_approved_by_wakil_fkey` FOREIGN KEY (`approved_by_wakil`) REFERENCES `users`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `meeting_attendances` ADD CONSTRAINT `meeting_attendances_meeting_id_fkey` FOREIGN KEY (`meeting_id`) REFERENCES `meeting_notes`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE `meeting_attendances` ADD CONSTRAINT `meeting_attendances_house_id_fkey` FOREIGN KEY (`house_id`) REFERENCES `houses`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- 1. Cash Categories
 INSERT IGNORE INTO `cash_categories` (`id`, `name`, `type`) VALUES (1, 'Iuran Bulanan', 'income');
@@ -326,65 +379,65 @@ INSERT IGNORE INTO `cash_categories` (`id`, `name`, `type`) VALUES (11, 'Perleng
 INSERT IGNORE INTO `cash_categories` (`id`, `name`, `type`) VALUES (12, 'Lain-lain (Keluar)', 'expense');
 
 -- 2. Houses
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-1', 'A-01', 'Budi Santoso', 'QR-A01-1000', 'occupied', '08120000000', 'senin');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-2', 'A-02', 'Siti Rahayu', 'QR-A02-1001', 'occupied', '08120000001', 'selasa');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-3', 'A-03', 'Ahmad Fauzi', 'QR-A03-1002', 'occupied', '08120000002', 'rabu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-4', 'A-04', 'Dewi Lestari', 'QR-A04-1003', 'occupied', '08120000003', 'kamis');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-5', 'A-05', 'Rudi Hartono', 'QR-A05-1004', 'occupied', '08120000004', 'jumat');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-6', 'A-06', 'Ratna Sari', 'QR-A06-1005', 'occupied', '08120000005', 'sabtu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-7', 'A-07', 'Eko Prasetyo', 'QR-A07-1006', 'occupied', '08120000006', 'minggu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-8', 'A-08', 'Sri Wahyuni', 'QR-A08-1007', 'occupied', '08120000007', 'senin');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-9', 'A-09', 'Hendra Gunawan', 'QR-A09-1008', 'occupied', '08120000008', 'selasa');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-10', 'A-10', 'Yuni Astuti', 'QR-A10-1009', 'occupied', '08120000009', 'rabu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-11', 'B-01', 'Agus Setiawan', 'QR-B01-1010', 'occupied', '08120000010', 'kamis');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-12', 'B-02', 'Rina Marlina', 'QR-B02-1011', 'occupied', '08120000011', 'jumat');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-13', 'B-03', 'Doni Saputra', 'QR-B03-1012', 'occupied', '08120000012', 'sabtu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-14', 'B-04', 'Nita Wulandari', 'QR-B04-1013', 'occupied', '08120000013', 'minggu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-15', 'B-05', 'Bambang Sugiarto', 'QR-B05-1014', 'empty', '08120000014', NULL);
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-16', 'B-06', 'Lina Handayani', 'QR-B06-1015', 'occupied', '08120000015', 'selasa');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-17', 'B-07', 'Farhan Ramadhan', 'QR-B07-1016', 'occupied', '08120000016', 'rabu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-18', 'B-08', 'Mega Puspita', 'QR-B08-1017', 'occupied', '08120000017', 'kamis');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-19', 'B-09', 'Joko Widodo', 'QR-B09-1018', 'occupied', '08120000018', 'jumat');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-20', 'B-10', 'Ani Yudhoyono', 'QR-B10-1019', 'occupied', '08120000019', 'sabtu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-21', 'C-01', 'Sigit Purnomo', 'QR-C01-1020', 'occupied', '08120000020', 'minggu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-22', 'C-02', 'Dian Kartika', 'QR-C02-1021', 'occupied', '08120000021', 'senin');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-23', 'C-03', 'Wahyu Hidayat', 'QR-C03-1022', 'occupied', '08120000022', 'selasa');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-24', 'C-04', 'Fitri Nurjanah', 'QR-C04-1023', 'occupied', '08120000023', 'rabu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-25', 'C-05', 'Irfan Maulana', 'QR-C05-1024', 'occupied', '08120000024', 'kamis');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-26', 'C-06', 'Nurul Hikmah', 'QR-C06-1025', 'occupied', '08120000025', NULL);
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-27', 'C-07', 'Bayu Adi', 'QR-C07-1026', 'occupied', '08120000026', NULL);
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-28', 'C-08', 'Citra Dewi', 'QR-C08-1027', 'occupied', '08120000027', 'minggu');
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-29', 'C-09', 'Reza Firmansyah', 'QR-C09-1028', 'empty', '08120000028', NULL);
-INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`) VALUES ('house-30', 'C-10', 'Putri Amelia', 'QR-C10-1029', 'occupied', '08120000029', NULL);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-1', 'A-01', 'Budi Santoso', 'QR-A01-1000', 'occupied', '08120000000', 'senin', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-2', 'A-02', 'Siti Rahayu', 'QR-A02-1001', 'occupied', '08120000001', 'selasa', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-3', 'A-03', 'Ahmad Fauzi', 'QR-A03-1002', 'occupied', '08120000002', 'rabu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-4', 'A-04', 'Dewi Lestari', 'QR-A04-1003', 'occupied', '08120000003', 'kamis', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-5', 'A-05', 'Rudi Hartono', 'QR-A05-1004', 'occupied', '08120000004', 'jumat', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-6', 'A-06', 'Ratna Sari', 'QR-A06-1005', 'occupied', '08120000005', 'sabtu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-7', 'A-07', 'Eko Prasetyo', 'QR-A07-1006', 'occupied', '08120000006', 'minggu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-8', 'A-08', 'Sri Wahyuni', 'QR-A08-1007', 'occupied', '08120000007', 'senin', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-9', 'A-09', 'Hendra Gunawan', 'QR-A09-1008', 'occupied', '08120000008', 'selasa', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-10', 'A-10', 'Yuni Astuti', 'QR-A10-1009', 'occupied', '08120000009', 'rabu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-11', 'B-01', 'Agus Setiawan', 'QR-B01-1010', 'occupied', '08120000010', 'kamis', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-12', 'B-02', 'Rina Marlina', 'QR-B02-1011', 'occupied', '08120000011', 'jumat', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-13', 'B-03', 'Doni Saputra', 'QR-B03-1012', 'occupied', '08120000012', 'sabtu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-14', 'B-04', 'Nita Wulandari', 'QR-B04-1013', 'occupied', '08120000013', 'minggu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-15', 'B-05', 'Bambang Sugiarto', 'QR-B05-1014', 'empty', '08120000014', NULL, '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-16', 'B-06', 'Lina Handayani', 'QR-B06-1015', 'occupied', '08120000015', 'selasa', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-17', 'B-07', 'Farhan Ramadhan', 'QR-B07-1016', 'occupied', '08120000016', 'rabu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-18', 'B-08', 'Mega Puspita', 'QR-B08-1017', 'occupied', '08120000017', 'kamis', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-19', 'B-09', 'Joko Widodo', 'QR-B09-1018', 'occupied', '08120000018', 'jumat', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-20', 'B-10', 'Ani Yudhoyono', 'QR-B10-1019', 'occupied', '08120000019', 'sabtu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-21', 'C-01', 'Sigit Purnomo', 'QR-C01-1020', 'occupied', '08120000020', 'minggu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-22', 'C-02', 'Dian Kartika', 'QR-C02-1021', 'occupied', '08120000021', 'senin', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-23', 'C-03', 'Wahyu Hidayat', 'QR-C03-1022', 'occupied', '08120000022', 'selasa', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-24', 'C-04', 'Fitri Nurjanah', 'QR-C04-1023', 'occupied', '08120000023', 'rabu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-25', 'C-05', 'Irfan Maulana', 'QR-C05-1024', 'occupied', '08120000024', 'kamis', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-26', 'C-06', 'Nurul Hikmah', 'QR-C06-1025', 'occupied', '08120000025', NULL, '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-27', 'C-07', 'Bayu Adi', 'QR-C07-1026', 'occupied', '08120000026', NULL, '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-28', 'C-08', 'Citra Dewi', 'QR-C08-1027', 'occupied', '08120000027', 'minggu', '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-29', 'C-09', 'Reza Firmansyah', 'QR-C09-1028', 'empty', '08120000028', NULL, '2024-06-01', 1);
+INSERT IGNORE INTO `houses` (`id`, `block_number`, `head_of_family`, `qr_token`, `status`, `phone_wa`, `patrol_group`, `joined_at`, `cleanliness_subscribed`) VALUES ('house-30', 'C-10', 'Putri Amelia', 'QR-C10-1029', 'occupied', '08120000029', NULL, '2024-06-01', 1);
 
 -- 3. Users (Password default: warga123)
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-1', 'house-1', 'budi.santoso.a01', 'Budi Santoso', 'budi@paguyuban.id', '081200000001', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'ketua', 1, '2024-01-01 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-2', 'house-2', 'siti.rahayu.a02', 'Siti Rahayu', 'siti@paguyuban.id', '081200000002', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'wakil', 1, '2024-01-01 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-3', 'house-3', 'ahmad.fauzi.a03', 'Ahmad Fauzi', 'ahmad@paguyuban.id', '081200000003', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'sekretaris', 1, '2024-01-01 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-4', 'house-4', 'dewi.lestari.a04', 'Dewi Lestari', 'dewi@paguyuban.id', '081200000004', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'sekretaris', 1, '2024-01-01 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-5', 'house-5', 'rudi.hartono.a05', 'Rudi Hartono', 'rudi@paguyuban.id', '081200000005', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'bendahara', 1, '2024-01-01 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-6', 'house-6', 'ratna.sari.a06', 'Ratna Sari', 'ratna@paguyuban.id', '081200000006', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'bendahara', 1, '2024-01-01 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-7', 'house-7', 'eko.prasetyo.a07', 'Eko Prasetyo', 'eko@paguyuban.id', '081200000007', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'inventaris', 1, '2024-01-01 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-8', 'house-8', 'sri.wahyuni.a08', 'Sri Wahyuni', 'warga1@paguyuban.id', '081200000008', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-9', 'house-9', 'hendra.gunawan.a09', 'Hendra Gunawan', 'warga2@paguyuban.id', '081200000009', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-10', 'house-10', 'yuni.astuti.a10', 'Yuni Astuti', 'warga3@paguyuban.id', '0812000000010', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-11', 'house-11', 'agus.setiawan.b01', 'Agus Setiawan', 'warga4@paguyuban.id', '0812000000011', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-12', 'house-12', 'rina.marlina.b02', 'Rina Marlina', 'warga5@paguyuban.id', '0812000000012', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-13', 'house-13', 'doni.saputra.b03', 'Doni Saputra', 'warga6@paguyuban.id', '0812000000013', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-14', 'house-14', 'nita.wulandari.b04', 'Nita Wulandari', 'warga7@paguyuban.id', '0812000000014', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-15', 'house-15', 'bambang.sugiarto.b05', 'Bambang Sugiarto', 'warga8@paguyuban.id', '0812000000015', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-16', 'house-16', 'lina.handayani.b06', 'Lina Handayani', 'warga9@paguyuban.id', '0812000000016', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-17', 'house-17', 'farhan.ramadhan.b07', 'Farhan Ramadhan', 'warga10@paguyuban.id', '0812000000017', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-18', 'house-18', 'mega.puspita.b08', 'Mega Puspita', 'warga11@paguyuban.id', '0812000000018', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-19', 'house-19', 'joko.widodo.b09', 'Joko Widodo', 'warga12@paguyuban.id', '0812000000019', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-20', 'house-20', 'ani.yudhoyono.b10', 'Ani Yudhoyono', 'warga13@paguyuban.id', '0812000000020', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-21', 'house-21', 'sigit.purnomo.c01', 'Sigit Purnomo', 'warga14@paguyuban.id', '0812000000021', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-22', 'house-22', 'dian.kartika.c02', 'Dian Kartika', 'warga15@paguyuban.id', '0812000000022', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-23', 'house-23', 'wahyu.hidayat.c03', 'Wahyu Hidayat', 'warga16@paguyuban.id', '0812000000023', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-24', 'house-24', 'fitri.nurjanah.c04', 'Fitri Nurjanah', 'warga17@paguyuban.id', '0812000000024', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-25', 'house-25', 'irfan.maulana.c05', 'Irfan Maulana', 'warga18@paguyuban.id', '0812000000025', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-26', 'house-26', 'nurul.hikmah.c06', 'Nurul Hikmah', 'warga19@paguyuban.id', '0812000000026', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
-INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-27', 'house-27', 'bayu.adi.c07', 'Bayu Adi', 'warga20@paguyuban.id', '0812000000027', '$2b$10$TcYj.wz7Hqaapo0yNQRW4uWZS.Y9QfZ7EozgBj9kTgg22i8xesOxW', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-1', 'house-1', 'budi.santoso.a01', 'Budi Santoso', 'budi@paguyuban.id', '081200000001', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'ketua', 1, '2024-01-01 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-2', 'house-2', 'siti.rahayu.a02', 'Siti Rahayu', 'siti@paguyuban.id', '081200000002', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'wakil', 1, '2024-01-01 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-3', 'house-3', 'ahmad.fauzi.a03', 'Ahmad Fauzi', 'ahmad@paguyuban.id', '081200000003', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'sekretaris', 1, '2024-01-01 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-4', 'house-4', 'dewi.lestari.a04', 'Dewi Lestari', 'dewi@paguyuban.id', '081200000004', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'sekretaris', 1, '2024-01-01 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-5', 'house-5', 'rudi.hartono.a05', 'Rudi Hartono', 'rudi@paguyuban.id', '081200000005', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'bendahara', 1, '2024-01-01 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-6', 'house-6', 'ratna.sari.a06', 'Ratna Sari', 'ratna@paguyuban.id', '081200000006', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'bendahara', 1, '2024-01-01 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-7', 'house-7', 'eko.prasetyo.a07', 'Eko Prasetyo', 'eko@paguyuban.id', '081200000007', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'inventaris', 1, '2024-01-01 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-8', 'house-8', 'sri.wahyuni.a08', 'Sri Wahyuni', 'warga1@paguyuban.id', '081200000008', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-9', 'house-9', 'hendra.gunawan.a09', 'Hendra Gunawan', 'warga2@paguyuban.id', '081200000009', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-10', 'house-10', 'yuni.astuti.a10', 'Yuni Astuti', 'warga3@paguyuban.id', '0812000000010', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-11', 'house-11', 'agus.setiawan.b01', 'Agus Setiawan', 'warga4@paguyuban.id', '0812000000011', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-12', 'house-12', 'rina.marlina.b02', 'Rina Marlina', 'warga5@paguyuban.id', '0812000000012', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-13', 'house-13', 'doni.saputra.b03', 'Doni Saputra', 'warga6@paguyuban.id', '0812000000013', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-14', 'house-14', 'nita.wulandari.b04', 'Nita Wulandari', 'warga7@paguyuban.id', '0812000000014', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-15', 'house-15', 'bambang.sugiarto.b05', 'Bambang Sugiarto', 'warga8@paguyuban.id', '0812000000015', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-16', 'house-16', 'lina.handayani.b06', 'Lina Handayani', 'warga9@paguyuban.id', '0812000000016', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-17', 'house-17', 'farhan.ramadhan.b07', 'Farhan Ramadhan', 'warga10@paguyuban.id', '0812000000017', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-18', 'house-18', 'mega.puspita.b08', 'Mega Puspita', 'warga11@paguyuban.id', '0812000000018', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-19', 'house-19', 'joko.widodo.b09', 'Joko Widodo', 'warga12@paguyuban.id', '0812000000019', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-20', 'house-20', 'ani.yudhoyono.b10', 'Ani Yudhoyono', 'warga13@paguyuban.id', '0812000000020', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-21', 'house-21', 'sigit.purnomo.c01', 'Sigit Purnomo', 'warga14@paguyuban.id', '0812000000021', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-22', 'house-22', 'dian.kartika.c02', 'Dian Kartika', 'warga15@paguyuban.id', '0812000000022', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-23', 'house-23', 'wahyu.hidayat.c03', 'Wahyu Hidayat', 'warga16@paguyuban.id', '0812000000023', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-24', 'house-24', 'fitri.nurjanah.c04', 'Fitri Nurjanah', 'warga17@paguyuban.id', '0812000000024', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-25', 'house-25', 'irfan.maulana.c05', 'Irfan Maulana', 'warga18@paguyuban.id', '0812000000025', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-26', 'house-26', 'nurul.hikmah.c06', 'Nurul Hikmah', 'warga19@paguyuban.id', '0812000000026', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
+INSERT IGNORE INTO `users` (`id`, `house_id`, `username`, `full_name`, `email`, `phone_wa`, `password_hash`, `role`, `is_active`, `created_at`) VALUES ('usr-27', 'house-27', 'bayu.adi.c07', 'Bayu Adi', 'warga20@paguyuban.id', '0812000000027', '$2b$10$SjtLwNiW1UZn7AsDQgd6nOAp/euaqo7812dw5YQv4/ZjrJLKYEGr2', 'warga', 1, '2024-01-15 00:00:00');
 
 -- 4. Dues Bills
 INSERT IGNORE INTO `dues_bills` (`id`, `house_id`, `period_month`, `amount`, `kas_amount`, `cleanliness_amount`, `status`, `paid_at`, `received_by`) VALUES ('dues-house-1-2024-01', 'house-1', '2024-01', 50000, 10000, 40000, 'paid', '2024-01-15 10:00:00', 'usr-5');

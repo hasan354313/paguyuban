@@ -1,37 +1,51 @@
 "use client";
 
-import React, { useState } from "react";
-import { AlertTriangle, ArrowRightLeft, KeyRound, CheckCircle2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { AlertTriangle, ArrowRightLeft, CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
-import { mockUsers, mockRoleHistories } from "@/lib/mock-data";
 import { formatDate, getRoleName } from "@/lib/utils";
+import { type RoleHistory, type User } from "@/lib/types";
 
 export default function SertijabKetuaPage() {
-  const { user, hasPermission, switchRole } = useAuth();
+  const { user, hasPermission, updateUserState } = useAuth();
   const canTransfer = hasPermission("pengurus", "transfer_ketua");
 
-  const [targetUserId, setTargetUserId] = useState("usr-2");
+  const [usersList, setUsersList] = useState<User[]>([]);
+  const [roleHistories, setRoleHistories] = useState<RoleHistory[]>([]);
+  const [targetUserId, setTargetUserId] = useState("");
   const [password, setPassword] = useState("");
-  const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [completed, setCompleted] = useState(false);
 
-  const candidates = mockUsers.filter((u) => u.id !== user?.id && u.is_active);
+  useEffect(() => {
+    fetch("/api/pengurus")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const loadedUsers: User[] = data.users || [];
+        setUsersList(loadedUsers);
+        setRoleHistories(data.roleHistories || []);
+        const firstCandidate = loadedUsers.find((u) => u.id !== user?.id && u.is_active);
+        if (firstCandidate) {
+          setTargetUserId((prev) => prev || firstCandidate.id);
+        }
+      })
+      .catch(() => {});
+  }, [user?.id]);
 
-  const handleSendOtp = () => {
-    setOtpSent(true);
-    alert("Kode OTP verifikasi Sertijab telah dikirim ke WhatsApp & Email Ketua Paguyuban (Simulasi: 123456).");
-  };
+  const candidates = usersList.filter((u) => u.id !== user?.id && u.is_active);
 
   const handleTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!password || otp.length < 4) {
-      alert("Lengkapi password dan kode OTP!");
+    if (!targetUserId || !password || !confirmed) {
+      alert("Lengkapi kandidat Ketua, password, dan centang konfirmasi serah terima!");
       return;
     }
+    setSubmitting(true);
     try {
       const res = await fetch("/api/pengurus", {
         method: "POST",
@@ -42,17 +56,23 @@ export default function SertijabKetuaPage() {
           password,
         }),
       });
+      const data = await res.json();
       if (!res.ok) {
-        const data = await res.json();
         alert(data.error || "Gagal memproses sertijab");
         return;
       }
-    } catch {}
 
-    setCompleted(true);
-    setTimeout(() => {
-      switchRole("warga");
-    }, 1500);
+      setCompleted(true);
+      setTimeout(() => {
+        if (data.user) {
+          updateUserState(data.user);
+        }
+      }, 1500);
+    } catch {
+      alert("Terjadi kesalahan saat menghubungi server.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -88,7 +108,7 @@ export default function SertijabKetuaPage() {
               <div className="text-xs text-red-800 dark:text-red-200 space-y-1">
                 <p className="font-bold text-sm">Peringatan Pencabutan Full Access</p>
                 <p>
-                  Setelah proses ini dikonfirmasi, akun Anda (<strong>{user?.full_name}</strong>) akan otomatis turun menjadi <strong>Warga</strong> dan sesi Anda akan di-logout. Proses ini dicatat permanen di Riwayat Kepengurusan & Audit Log.
+                  Setelah proses ini dikonfirmasi, akun Anda (<strong>{user?.full_name}</strong>) akan otomatis turun menjadi <strong>Warga</strong>. Proses ini dicatat permanen di Riwayat Kepengurusan & Audit Log.
                 </p>
               </div>
             </div>
@@ -126,26 +146,21 @@ export default function SertijabKetuaPage() {
                 />
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-3 items-end">
-                <div className="flex-1 w-full">
-                  <label className="text-xs font-medium text-muted-foreground">Kode OTP (WhatsApp / Email)</label>
-                  <Input
-                    required
-                    placeholder="Masukkan 6 digit OTP..."
-                    className="mt-1"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                  />
-                </div>
-                <Button type="button" variant="outline" onClick={handleSendOtp}>
-                  <KeyRound className="w-4 h-4" />
-                  {otpSent ? "Kirim Ulang OTP" : "Kirim OTP"}
-                </Button>
-              </div>
+              <label className="flex items-start gap-2.5 text-xs text-muted-foreground cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                  className="mt-0.5 rounded border-input"
+                />
+                <span>
+                  Saya menyadari tindakan ini memindahkan penuh hak akses Ketua Paguyuban kepada warga terpilih di atas.
+                </span>
+              </label>
 
               <div className="pt-2 flex justify-end">
-                <Button type="submit" variant="destructive">
-                  Proses Serah Terima Jabatan
+                <Button type="submit" variant="destructive" disabled={submitting || !targetUserId || !confirmed}>
+                  {submitting ? "Memproses..." : "Proses Serah Terima Jabatan"}
                 </Button>
               </div>
             </form>
@@ -161,12 +176,12 @@ export default function SertijabKetuaPage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            {mockRoleHistories.map((rh) => {
-              const u = mockUsers.find((usr) => usr.id === rh.user_id);
+            {roleHistories.map((rh) => {
+              const u = usersList.find((usr) => usr.id === rh.user_id);
               return (
                 <div key={rh.id} className="flex items-center justify-between py-2 border-b border-border last:border-0 text-sm">
                   <div>
-                    <p className="font-semibold">{u?.full_name}</p>
+                    <p className="font-semibold">{u?.full_name || rh.user_id}</p>
                     <p className="text-xs text-muted-foreground">{getRoleName(rh.role)}</p>
                   </div>
                   <div className="text-right text-xs text-muted-foreground">

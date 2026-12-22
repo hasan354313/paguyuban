@@ -54,12 +54,15 @@ export function formatShortDate(date: string | Date): string {
 }
 
 export function formatPeriodMonth(period: string): string {
+  if (!period || period === "all") return "Semua Bulan";
   const [year, month] = period.split("-");
   const monthNames = [
     "Januari", "Februari", "Maret", "April", "Mei", "Juni",
     "Juli", "Agustus", "September", "Oktober", "November", "Desember",
   ];
-  return `${monthNames[parseInt(month) - 1]} ${year}`;
+  const idx = parseInt(month, 10) - 1;
+  if (!year || Number.isNaN(idx) || !monthNames[idx]) return period;
+  return `${monthNames[idx]} ${year}`;
 }
 
 export function getCurrentPeriod(): string {

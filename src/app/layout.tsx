@@ -27,10 +27,6 @@ export const metadata: Metadata = {
   },
   description: "Sistem Manajemen Paguyuban Perumahan Bukit Tentrem - Kas, Jimpitan & Inventaris",
   manifest: "/manifest.webmanifest",
-  icons: {
-    icon: "/logo-patrem.jpg",
-    apple: "/logo-patrem.jpg",
-  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -42,6 +38,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="id"
+      data-scroll-behavior="smooth"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >

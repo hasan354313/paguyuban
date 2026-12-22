@@ -196,30 +196,61 @@ export default function ManajemenPengurusPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="space-y-3 md:hidden">
+            {pengurusList.map((p) => (
+              <div key={p.id} className="rounded-xl border border-border p-4 space-y-2.5 bg-background">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-sm">{p.full_name}</p>
+                    <p className="text-xs text-muted-foreground break-all">{p.email} • {p.phone_wa}</p>
+                  </div>
+                  <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium shrink-0", getRoleBadgeColor(p.role))}>
+                    {getRoleName(p.role)}
+                  </span>
+                </div>
+                {canManage && (
+                  <div className="pt-2 border-t border-border/60 flex justify-end">
+                    {p.role === "ketua" ? (
+                      <Link href="/pengurus/sertijab">
+                        <Button size="sm" variant="outline">Transfer Ketua</Button>
+                      </Link>
+                    ) : (
+                      <Button size="sm" variant="destructive" onClick={() => handleRevoke(p.id)}>
+                        <UserMinus className="w-3.5 h-3.5" /> Cabut Jabatan
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
-                  <th className="pb-3 font-medium">Nama Pengurus</th>
-                  <th className="pb-3 font-medium">Email / WA</th>
-                  <th className="pb-3 font-medium">Jabatan</th>
-                  {canManage && <th className="pb-3 font-medium text-right">Aksi</th>}
+                  <th className="pb-3 px-2 font-medium">Nama Pengurus</th>
+                  <th className="pb-3 px-2 font-medium">Email / WA</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Jabatan</th>
+                  {canManage && <th className="pb-3 px-2 font-medium text-right whitespace-nowrap">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {pengurusList.map((p) => (
                   <tr key={p.id} className="hover:bg-muted/50">
-                    <td className="py-3 font-semibold">{p.full_name}</td>
-                    <td className="py-3 text-muted-foreground">
+                    <td className="py-3 px-2 font-semibold">{p.full_name}</td>
+                    <td className="py-3 px-2 text-muted-foreground">
                       {p.email} • {p.phone_wa}
                     </td>
-                    <td className="py-3">
+                    <td className="py-3 px-2 whitespace-nowrap">
                       <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium", getRoleBadgeColor(p.role))}>
                         {getRoleName(p.role)}
                       </span>
                     </td>
                     {canManage && (
-                      <td className="py-3 text-right">
+                      <td className="py-3 px-2 text-right whitespace-nowrap">
                         {p.role === "ketua" ? (
                           <Link href="/pengurus/sertijab">
                             <Button size="sm" variant="outline">Transfer Ketua</Button>

@@ -65,15 +65,42 @@ export default function AuditLogPage() {
           <CardDescription>Membedakan aksi antar pengurus (misal Bendahara 1 vs Bendahara 2)</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="space-y-2.5 md:hidden">
+            {filtered.map((log) => {
+              const actor = getUser(log.user_id);
+              return (
+                <div key={log.id} className="rounded-xl border border-border p-3.5 space-y-1.5 bg-background">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-sm">{actor?.full_name || log.user_id}</span>
+                    <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-secondary">
+                      {log.action}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {formatDateTime(log.created_at)} • {actor ? getRoleName(actor.role) : "-"}
+                  </p>
+                  <p className="text-xs font-mono text-foreground/90 break-all">
+                    {log.table_name} #{log.record_id}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {JSON.stringify(log.new_values)}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
-                  <th className="pb-3 font-medium">Waktu</th>
-                  <th className="pb-3 font-medium">Aktor</th>
-                  <th className="pb-3 font-medium">Aksi</th>
-                  <th className="pb-3 font-medium">Tabel / Record</th>
-                  <th className="pb-3 font-medium">Detail Perubahan</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Waktu</th>
+                  <th className="pb-3 px-2 font-medium">Aktor</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Aksi</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Tabel / Record</th>
+                  <th className="pb-3 px-2 font-medium">Detail Perubahan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -81,22 +108,22 @@ export default function AuditLogPage() {
                   const actor = getUser(log.user_id);
                   return (
                     <tr key={log.id} className="hover:bg-muted/50">
-                      <td className="py-3 whitespace-nowrap text-xs text-muted-foreground">
+                      <td className="py-3 px-2 whitespace-nowrap text-xs text-muted-foreground">
                         {formatDateTime(log.created_at)}
                       </td>
-                      <td className="py-3">
+                      <td className="py-3 px-2">
                         <p className="font-medium">{actor?.full_name || log.user_id}</p>
                         <p className="text-[11px] text-muted-foreground">{actor ? getRoleName(actor.role) : ""}</p>
                       </td>
-                      <td className="py-3">
+                      <td className="py-3 px-2 whitespace-nowrap">
                         <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-secondary">
                           {log.action}
                         </span>
                       </td>
-                      <td className="py-3 font-mono text-xs">
+                      <td className="py-3 px-2 font-mono text-xs whitespace-nowrap">
                         {log.table_name} #{log.record_id}
                       </td>
-                      <td className="py-3 text-xs text-muted-foreground max-w-xs truncate">
+                      <td className="py-3 px-2 text-xs text-muted-foreground max-w-xs truncate">
                         {JSON.stringify(log.new_values)}
                       </td>
                     </tr>

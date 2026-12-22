@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, sanitizeUser, SESSION_COOKIE_NAME } from "@/lib/server-auth";
+import { signSessionToken } from "@/lib/security";
 import { ROLE_QUOTAS } from "@/lib/constants";
 import { makeRecordId } from "@/lib/utils";
 import { type UserRole } from "@/lib/types";
@@ -164,12 +165,14 @@ export async function POST(req: Request) {
         ok: true,
         user: oldLeader ? sanitizeUser(oldLeader) : null,
       });
-      // Sesi Ketua lama otomatis turun ke warga
+      // Sesi Ketua lama otomatis turun ke warga dengan token bertanda tangan valid
       if (oldLeader) {
-        res.cookies.set(SESSION_COOKIE_NAME, oldLeader.id, {
+        res.cookies.set(SESSION_COOKIE_NAME, signSessionToken(oldLeader.id), {
           httpOnly: true,
           sameSite: "lax",
+          secure: req.headers.get("x-forwarded-proto") === "https",
           path: "/",
+          maxAge: 60 * 60 * 24 * 7,
         });
       }
       return res;

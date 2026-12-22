@@ -287,16 +287,60 @@ export default function DendaPeminjamanPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="space-y-3 md:hidden">
+            {fineLoans.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Belum ada catatan denda peminjaman inventaris.
+              </p>
+            ) : (
+              fineLoans.map((loan) => {
+                const borrower = getBorrowerInfo(loan.borrower_id);
+                const isPaid = loan.damage_fee_status === "paid";
+                return (
+                  <div key={loan.id} className="rounded-xl border border-border p-4 space-y-2.5 bg-background">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-sm">{borrower.name} (Blok {borrower.block})</p>
+                        <p className="text-xs text-muted-foreground">
+                          {getItemName(loan)} ({loan.qty} unit) • Jatuh tempo {formatDate(loan.due_date)}
+                        </p>
+                      </div>
+                      <span
+                        className={cn(
+                          "text-xs px-2.5 py-0.5 rounded-full font-medium shrink-0",
+                          isPaid ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200" : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
+                        )}
+                      >
+                        {isPaid ? "Sudah Masuk Kas" : "Belum Dibayar"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{loan.damage_fee_notes || "-"}</p>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60">
+                      <span className="text-base font-bold text-red-600 tabular-nums">{formatCurrency(loan.damage_fee)}</span>
+                      {canReceiveToCash && !isPaid && (
+                        <Button size="sm" variant="success" onClick={() => handleReceiveToCash(loan)}>
+                          <Wallet className="w-3.5 h-3.5" /> Terima &amp; Masuk Kas
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
-                  <th className="pb-3 font-medium">Peminjam (Blok)</th>
-                  <th className="pb-3 font-medium">Barang</th>
-                  <th className="pb-3 font-medium">Keterangan Denda</th>
-                  <th className="pb-3 font-medium">Nominal</th>
-                  <th className="pb-3 font-medium">Status</th>
-                  {canReceiveToCash && <th className="pb-3 font-medium text-right">Aksi Bendahara</th>}
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Peminjam (Blok)</th>
+                  <th className="pb-3 px-2 font-medium">Barang</th>
+                  <th className="pb-3 px-2 font-medium">Keterangan Denda</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Nominal</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Status</th>
+                  {canReceiveToCash && <th className="pb-3 px-2 font-medium text-right whitespace-nowrap">Aksi Bendahara</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -312,30 +356,30 @@ export default function DendaPeminjamanPage() {
                     const isPaid = loan.damage_fee_status === "paid";
                     return (
                       <tr key={loan.id} className="hover:bg-muted/50">
-                        <td className="py-3">
+                        <td className="py-3 px-2">
                           <p className="font-semibold">{borrower.name}</p>
                           <p className="text-xs text-muted-foreground">Blok {borrower.block}</p>
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 px-2">
                           <p className="font-medium">{getItemName(loan)}</p>
                           <p className="text-xs text-muted-foreground">{loan.qty} unit • Jatuh tempo {formatDate(loan.due_date)}</p>
                         </td>
-                        <td className="py-3 text-muted-foreground max-w-xs">{loan.damage_fee_notes || "-"}</td>
-                        <td className="py-3 font-bold text-red-600 whitespace-nowrap">
+                        <td className="py-3 px-2 text-muted-foreground max-w-xs">{loan.damage_fee_notes || "-"}</td>
+                        <td className="py-3 px-2 font-bold text-red-600 whitespace-nowrap tabular-nums">
                           {formatCurrency(loan.damage_fee)}
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 px-2 whitespace-nowrap">
                           <span
                             className={cn(
                               "text-xs px-2.5 py-0.5 rounded-full font-medium",
-                              isPaid ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
+                              isPaid ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200" : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
                             )}
                           >
                             {isPaid ? "Sudah Masuk Kas" : "Belum Dibayar"}
                           </span>
                         </td>
                         {canReceiveToCash && (
-                          <td className="py-3 text-right">
+                          <td className="py-3 px-2 text-right whitespace-nowrap">
                             {!isPaid ? (
                               <Button size="sm" variant="success" onClick={() => handleReceiveToCash(loan)}>
                                 <Wallet className="w-3.5 h-3.5" /> Terima &amp; Masuk Kas

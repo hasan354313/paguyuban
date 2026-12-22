@@ -550,73 +550,138 @@ export default function AbsensiRondaPage() {
                 Belum ada data anggota ronda untuk filter yang dipilih.
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border text-left text-muted-foreground">
-                      <th className="pb-3 font-medium">Blok</th>
-                      <th className="pb-3 font-medium">Nama Anggota</th>
-                      <th className="pb-3 font-medium">Grup Ronda</th>
-                      <th className="pb-3 font-medium text-center">Hadir</th>
-                      <th className="pb-3 font-medium text-center">Izin</th>
-                      <th className="pb-3 font-medium text-center">Tanpa Ket</th>
-                      <th className="pb-3 font-medium text-center">Total Sesi</th>
-                      <th className="pb-3 font-medium">Tingkat Kehadiran</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {filteredMonthlyRecap.map((row) => {
-                      const groupLabel = row.patrol_group
-                        ? PATROL_DAYS.find((d) => d.value === row.patrol_group)?.label || row.patrol_group
-                        : "Belum Ditentukan";
-                      const rateColor =
-                        row.total === 0
-                          ? "bg-muted text-muted-foreground"
-                          : row.attendance_rate >= 80
-                          ? "bg-emerald-500"
-                          : row.attendance_rate >= 50
-                          ? "bg-amber-500"
-                          : "bg-red-500";
-                      const rateTextColor =
-                        row.total === 0
-                          ? "text-muted-foreground"
-                          : row.attendance_rate >= 80
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : row.attendance_rate >= 50
-                          ? "text-amber-600 dark:text-amber-400"
-                          : "text-red-600 dark:text-red-400";
-                      return (
-                        <tr key={row.user_id} className="hover:bg-muted/40">
-                          <td className="py-3 font-bold">{row.block_number}</td>
-                          <td className="py-3 font-medium">{row.full_name}</td>
-                          <td className="py-3 text-xs text-muted-foreground">{groupLabel}</td>
-                          <td className="py-3 text-center font-semibold text-green-600">{row.hadir}</td>
-                          <td className="py-3 text-center font-semibold text-yellow-600">{row.izin}</td>
-                          <td className="py-3 text-center font-semibold text-red-600">{row.alfa}</td>
-                          <td className="py-3 text-center font-medium">{row.total}</td>
-                          <td className="py-3 min-w-[160px]">
-                            {row.total === 0 ? (
-                              <span className="text-xs text-muted-foreground">Belum tercatat</span>
-                            ) : (
-                              <div className="flex items-center gap-2.5">
-                                <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
-                                  <div
-                                    className={cn("h-full rounded-full transition-all", rateColor)}
-                                    style={{ width: `${row.attendance_rate}%` }}
-                                  />
+              <>
+                {/* Mobile Card View */}
+                <div className="space-y-3 md:hidden print:hidden">
+                  {filteredMonthlyRecap.map((row) => {
+                    const groupLabel = row.patrol_group
+                      ? PATROL_DAYS.find((d) => d.value === row.patrol_group)?.label || row.patrol_group
+                      : "Belum Ditentukan";
+                    const rateColor =
+                      row.total === 0
+                        ? "bg-muted text-muted-foreground"
+                        : row.attendance_rate >= 80
+                        ? "bg-emerald-500"
+                        : row.attendance_rate >= 50
+                        ? "bg-amber-500"
+                        : "bg-red-500";
+                    const rateTextColor =
+                      row.total === 0
+                        ? "text-muted-foreground"
+                        : row.attendance_rate >= 80
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : row.attendance_rate >= 50
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-red-600 dark:text-red-400";
+                    return (
+                      <div key={row.user_id} className="rounded-xl border border-border p-3.5 space-y-2.5 bg-background">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-sm">
+                              {row.block_number} — {row.full_name}
+                            </p>
+                            <p className="text-xs text-muted-foreground">Grup {groupLabel}</p>
+                          </div>
+                          <span className={cn("text-xs font-bold tabular-nums", rateTextColor)}>
+                            {row.total === 0 ? "Belum tercatat" : `${row.attendance_rate}%`}
+                          </span>
+                        </div>
+                        {row.total > 0 && (
+                          <div className="h-2 rounded-full bg-muted overflow-hidden">
+                            <div
+                              className={cn("h-full rounded-full", rateColor)}
+                              style={{ width: `${row.attendance_rate}%` }}
+                            />
+                          </div>
+                        )}
+                        <div className="grid grid-cols-4 gap-1.5 text-center text-[11px] pt-1">
+                          <div className="rounded bg-green-500/10 py-1 text-green-700 dark:text-green-300 font-semibold tabular-nums">
+                            Hadir: {row.hadir}
+                          </div>
+                          <div className="rounded bg-yellow-500/10 py-1 text-yellow-700 dark:text-yellow-300 font-semibold tabular-nums">
+                            Izin: {row.izin}
+                          </div>
+                          <div className="rounded bg-red-500/10 py-1 text-red-700 dark:text-red-300 font-semibold tabular-nums">
+                            Alfa: {row.alfa}
+                          </div>
+                          <div className="rounded bg-muted py-1 text-foreground font-semibold tabular-nums">
+                            Total: {row.total}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table View */}
+                <div className="hidden md:block print:block overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border text-left text-muted-foreground">
+                        <th className="pb-3 px-2 font-medium whitespace-nowrap">Blok</th>
+                        <th className="pb-3 px-2 font-medium">Nama Anggota</th>
+                        <th className="pb-3 px-2 font-medium whitespace-nowrap">Grup Ronda</th>
+                        <th className="pb-3 px-2 font-medium text-center whitespace-nowrap">Hadir</th>
+                        <th className="pb-3 px-2 font-medium text-center whitespace-nowrap">Izin</th>
+                        <th className="pb-3 px-2 font-medium text-center whitespace-nowrap">Tanpa Ket</th>
+                        <th className="pb-3 px-2 font-medium text-center whitespace-nowrap">Total Sesi</th>
+                        <th className="pb-3 px-2 font-medium whitespace-nowrap">Tingkat Kehadiran</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {filteredMonthlyRecap.map((row) => {
+                        const groupLabel = row.patrol_group
+                          ? PATROL_DAYS.find((d) => d.value === row.patrol_group)?.label || row.patrol_group
+                          : "Belum Ditentukan";
+                        const rateColor =
+                          row.total === 0
+                            ? "bg-muted text-muted-foreground"
+                            : row.attendance_rate >= 80
+                            ? "bg-emerald-500"
+                            : row.attendance_rate >= 50
+                            ? "bg-amber-500"
+                            : "bg-red-500";
+                        const rateTextColor =
+                          row.total === 0
+                            ? "text-muted-foreground"
+                            : row.attendance_rate >= 80
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : row.attendance_rate >= 50
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-red-600 dark:text-red-400";
+                        return (
+                          <tr key={row.user_id} className="hover:bg-muted/40">
+                            <td className="py-3 px-2 font-bold whitespace-nowrap">{row.block_number}</td>
+                            <td className="py-3 px-2 font-medium">{row.full_name}</td>
+                            <td className="py-3 px-2 text-xs text-muted-foreground whitespace-nowrap">{groupLabel}</td>
+                            <td className="py-3 px-2 text-center font-semibold text-green-600 tabular-nums">{row.hadir}</td>
+                            <td className="py-3 px-2 text-center font-semibold text-yellow-600 tabular-nums">{row.izin}</td>
+                            <td className="py-3 px-2 text-center font-semibold text-red-600 tabular-nums">{row.alfa}</td>
+                            <td className="py-3 px-2 text-center font-medium tabular-nums">{row.total}</td>
+                            <td className="py-3 px-2 min-w-[160px]">
+                              {row.total === 0 ? (
+                                <span className="text-xs text-muted-foreground">Belum tercatat</span>
+                              ) : (
+                                <div className="flex items-center gap-2.5">
+                                  <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
+                                    <div
+                                      className={cn("h-full rounded-full transition-all", rateColor)}
+                                      style={{ width: `${row.attendance_rate}%` }}
+                                    />
+                                  </div>
+                                  <span className={cn("text-xs font-bold w-10 text-right tabular-nums", rateTextColor)}>
+                                    {row.attendance_rate}%
+                                  </span>
                                 </div>
-                                <span className={cn("text-xs font-bold w-10 text-right", rateTextColor)}>
-                                  {row.attendance_rate}%
-                                </span>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </CardContent>
         </Card>
@@ -745,16 +810,48 @@ export default function AbsensiRondaPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
+            {/* Mobile Card View */}
+            <div className="space-y-3 md:hidden">
+              {filtered.map((item) => {
+                const u = getUser(item.user_id);
+                const recorder = getUser(item.recorded_by);
+                const badge = attendanceBadgeMap[item.status];
+                const dayShort = PATROL_DAYS.find((d) => d.value === getPatrolDayFromDateStr(item.patrol_date))?.shortLabel;
+                return (
+                  <div key={item.id} className="rounded-xl border border-border p-3.5 space-y-2 bg-background">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-sm">
+                          {u?.full_name || item.user_id} ({getHouseBlock(u?.house_id)})
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {dayShort ? `${dayShort}, ` : ""}{formatDate(item.patrol_date)}
+                          {item.check_in_time ? ` • ${item.check_in_time}` : ""}
+                        </p>
+                      </div>
+                      <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium shrink-0", badge.className)}>
+                        {badge.label}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {item.notes} • Dicatat: {recorder?.full_name || "-"}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table View */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-muted-foreground">
-                    <th className="pb-3 font-medium">Hari / Tanggal</th>
-                    <th className="pb-3 font-medium">Petugas (Blok)</th>
-                    <th className="pb-3 font-medium">Jam Check-in</th>
-                    <th className="pb-3 font-medium">Status</th>
-                    <th className="pb-3 font-medium">Keterangan</th>
-                    <th className="pb-3 font-medium">Dicatat Oleh</th>
+                    <th className="pb-3 px-2 font-medium whitespace-nowrap">Hari / Tanggal</th>
+                    <th className="pb-3 px-2 font-medium">Petugas (Blok)</th>
+                    <th className="pb-3 px-2 font-medium whitespace-nowrap">Jam Check-in</th>
+                    <th className="pb-3 px-2 font-medium whitespace-nowrap">Status</th>
+                    <th className="pb-3 px-2 font-medium">Keterangan</th>
+                    <th className="pb-3 px-2 font-medium whitespace-nowrap">Dicatat Oleh</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -765,23 +862,23 @@ export default function AbsensiRondaPage() {
                     const dayShort = PATROL_DAYS.find((d) => d.value === getPatrolDayFromDateStr(item.patrol_date))?.shortLabel;
                     return (
                       <tr key={item.id} className="hover:bg-muted/50">
-                        <td className="py-3 font-medium whitespace-nowrap">
+                        <td className="py-3 px-2 font-medium whitespace-nowrap">
                           {dayShort ? `${dayShort}, ` : ""}{formatDate(item.patrol_date)}
                         </td>
-                        <td className="py-3">
+                        <td className="py-3 px-2">
                           <span className="font-semibold">{u?.full_name || item.user_id}</span>
                           <span className="text-xs text-muted-foreground ml-1.5">
                             ({getHouseBlock(u?.house_id)})
                           </span>
                         </td>
-                        <td className="py-3 font-mono text-xs">{item.check_in_time || "-"}</td>
-                        <td className="py-3">
+                        <td className="py-3 px-2 font-mono text-xs whitespace-nowrap">{item.check_in_time || "-"}</td>
+                        <td className="py-3 px-2 whitespace-nowrap">
                           <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium", badge.className)}>
                             {badge.label}
                           </span>
                         </td>
-                        <td className="py-3 text-muted-foreground max-w-xs">{item.notes}</td>
-                        <td className="py-3 text-xs text-muted-foreground">{recorder?.full_name || "-"}</td>
+                        <td className="py-3 px-2 text-muted-foreground max-w-xs">{item.notes}</td>
+                        <td className="py-3 px-2 text-xs text-muted-foreground whitespace-nowrap">{recorder?.full_name || "-"}</td>
                       </tr>
                     );
                   })}

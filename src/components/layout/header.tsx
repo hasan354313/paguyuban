@@ -100,9 +100,10 @@ export function Header({ onMenuClick }: HeaderProps) {
     } catch {}
   };
 
-  const handleLogout = () => {
-    logout();
-    router.push("/login");
+  const handleLogout = async () => {
+    setShowUserMenu(false);
+    await logout();
+    window.location.replace("/login");
   };
 
   return (

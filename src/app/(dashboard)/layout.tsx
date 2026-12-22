@@ -30,7 +30,7 @@ export default function DashboardLayout({
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden print:overflow-visible">
         <Header onMenuClick={() => setSidebarOpen(true)} />
         <main className="flex-1 overflow-y-auto p-3.5 sm:p-5 lg:p-6 pb-20 md:pb-6 bg-muted/30 print:overflow-visible print:p-0 print:bg-white">
-          {children}
+          <div className="mx-auto w-full max-w-7xl">{children}</div>
         </main>
         <Suspense fallback={null}>
           <MobileBottomNav onOpenMenu={() => setSidebarOpen(true)} />

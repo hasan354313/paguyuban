@@ -939,25 +939,7 @@ export default function DataWargaPage() {
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {h.phone_wa || "Belum ada No. WA"} • Gabung: {h.joined_at ? formatDate(h.joined_at) : "-"}
                       </p>
-                      <div className="md:col-span-2 rounded-lg bg-muted/50 border border-border p-3">
-                <label htmlFor="cleanlinessSubscribedAdd" className="flex items-start gap-2.5 cursor-pointer">
-                  <input
-                    id="cleanlinessSubscribedAdd"
-                    type="checkbox"
-                    checked={cleanlinessSubscribed}
-                    onChange={(e) => setCleanlinessSubscribed(e.target.checked)}
-                    className="mt-0.5 rounded border-input"
-                  />
-                  <span className="text-xs leading-relaxed">
-                    <strong className="text-foreground">Berlangganan Kebersihan (+ Rp 40.000/bulan)</strong>
-                    <span className="block text-muted-foreground">
-                      Iuran Kas Warga Rp 10.000/bulan wajib bagi setiap warga. Centang jika rumah ini ikut berlangganan kebersihan (Total Rp 50.000/bln).
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              {isKetua && (
+                      {isKetua && (
                         <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1 break-all">
                           <Mail className="w-3 h-3 shrink-0" />
                           <span>{account?.email || "Email belum terdaftar"}</span>
@@ -993,25 +975,7 @@ export default function DataWargaPage() {
                         <span className="text-muted-foreground">Akun belum dibuat</span>
                       )}
                     </div>
-                    <div className="md:col-span-2 rounded-lg bg-muted/50 border border-border p-3">
-                <label htmlFor="cleanlinessSubscribedAdd" className="flex items-start gap-2.5 cursor-pointer">
-                  <input
-                    id="cleanlinessSubscribedAdd"
-                    type="checkbox"
-                    checked={cleanlinessSubscribed}
-                    onChange={(e) => setCleanlinessSubscribed(e.target.checked)}
-                    className="mt-0.5 rounded border-input"
-                  />
-                  <span className="text-xs leading-relaxed">
-                    <strong className="text-foreground">Berlangganan Kebersihan (+ Rp 40.000/bulan)</strong>
-                    <span className="block text-muted-foreground">
-                      Iuran Kas Warga Rp 10.000/bulan wajib bagi setiap warga. Centang jika rumah ini ikut berlangganan kebersihan (Total Rp 50.000/bln).
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              {isKetua && (
+                    {isKetua && (
                       <div className="flex items-center gap-1.5">
                         <Button size="sm" variant="outline" onClick={() => handleStartEdit(h)}>
                           <Pencil className="w-3.5 h-3.5" /> Edit
@@ -1060,15 +1024,15 @@ export default function DataWargaPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
-                  <th className="pb-3 font-medium">Blok</th>
-                  <th className="pb-3 font-medium">Kepala Keluarga</th>
-                  <th className="pb-3 font-medium">Username Akun</th>
-                  {isKetua && <th className="pb-3 font-medium">Email (OTP)</th>}
-                  <th className="pb-3 font-medium">No. WhatsApp</th>
-                  <th className="pb-3 font-medium">Bergabung</th>
-                  <th className="pb-3 font-medium">Grup Ronda</th>
-                  <th className="pb-3 font-medium">Status</th>
-                  {isKetua && <th className="pb-3 font-medium text-right">Aksi</th>}
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Blok</th>
+                  <th className="pb-3 px-2 font-medium">Kepala Keluarga</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Username Akun</th>
+                  {isKetua && <th className="pb-3 px-2 font-medium whitespace-nowrap">Email (OTP)</th>}
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">No. WhatsApp</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Bergabung</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Grup Ronda</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Status</th>
+                  {isKetua && <th className="pb-3 px-2 font-medium text-right whitespace-nowrap">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -1076,12 +1040,14 @@ export default function DataWargaPage() {
                   const account = getHouseAccount(h.id);
                   return (
                     <tr key={h.id} className="hover:bg-muted/50">
-                      <td className="py-3 font-bold flex items-center gap-2">
-                        <Home className="w-4 h-4 text-primary" />
-                        {h.block_number}
+                      <td className="py-3 px-2 font-bold whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Home className="w-4 h-4 text-primary shrink-0" />
+                          {h.block_number}
+                        </span>
                       </td>
-                      <td className="py-3">{h.head_of_family}</td>
-                      <td className="py-3">
+                      <td className="py-3 px-2 font-medium">{h.head_of_family}</td>
+                      <td className="py-3 px-2 whitespace-nowrap">
                         {account ? (
                           <span className="font-mono text-xs px-2 py-0.5 rounded bg-secondary">
                             {account.username}
@@ -1094,51 +1060,34 @@ export default function DataWargaPage() {
                           <span className="text-xs text-muted-foreground">Belum dibuat</span>
                         )}
                       </td>
-                      <div className="md:col-span-2 rounded-lg bg-muted/50 border border-border p-3">
-                <label htmlFor="cleanlinessSubscribedAdd" className="flex items-start gap-2.5 cursor-pointer">
-                  <input
-                    id="cleanlinessSubscribedAdd"
-                    type="checkbox"
-                    checked={cleanlinessSubscribed}
-                    onChange={(e) => setCleanlinessSubscribed(e.target.checked)}
-                    className="mt-0.5 rounded border-input"
-                  />
-                  <span className="text-xs leading-relaxed">
-                    <strong className="text-foreground">Berlangganan Kebersihan (+ Rp 40.000/bulan)</strong>
-                    <span className="block text-muted-foreground">
-                      Iuran Kas Warga Rp 10.000/bulan wajib bagi setiap warga. Centang jika rumah ini ikut berlangganan kebersihan (Total Rp 50.000/bln).
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              {isKetua && (
-                        <td className="py-3 text-xs text-muted-foreground">
+                      {isKetua && (
+                        <td className="py-3 px-2 text-xs text-muted-foreground max-w-[210px]">
                           {account?.email ? (
-                            <span className="inline-flex items-center gap-1 break-all">
-                              <Mail className="w-3.5 h-3.5 shrink-0" /> {account.email}
+                            <span className="inline-flex items-center gap-1.5 max-w-full" title={account.email}>
+                              <Mail className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">{account.email}</span>
                             </span>
                           ) : (
                             "-"
                           )}
                         </td>
                       )}
-                      <td className="py-3">
+                      <td className="py-3 px-2 whitespace-nowrap tabular-nums">
                         {h.phone_wa ? (
-                          <span className="inline-flex items-center gap-1 text-muted-foreground">
-                            <Phone className="w-3.5 h-3.5" /> {h.phone_wa}
+                          <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
+                            <Phone className="w-3.5 h-3.5 shrink-0" /> {h.phone_wa}
                           </span>
                         ) : "-"}
                       </td>
-                      <td className="py-3 text-xs text-muted-foreground whitespace-nowrap">
+                      <td className="py-3 px-2 text-xs text-muted-foreground whitespace-nowrap">
                         {h.joined_at ? formatDate(h.joined_at) : "-"}
                       </td>
-                      <td className="py-3">
+                      <td className="py-3 px-2 whitespace-nowrap">
                         {canManage ? (
                           <select
                             className={cn(
                               "h-8 rounded-md border border-input px-2 text-xs font-medium",
-                              !h.patrol_group ? "bg-yellow-50 text-yellow-800 border-yellow-300" : "bg-background"
+                              !h.patrol_group ? "bg-yellow-50 text-yellow-800 border-yellow-300 dark:bg-yellow-950/40 dark:text-yellow-200 dark:border-yellow-800" : "bg-background"
                             )}
                             value={h.patrol_group || "unassigned"}
                             onChange={(e) => handleGroupChange(h.id, e.target.value)}
@@ -1153,14 +1102,14 @@ export default function DataWargaPage() {
                         ) : (
                           <span className={cn(
                             "inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full font-medium",
-                            h.patrol_group ? "bg-blue-100 text-blue-800" : "bg-yellow-100 text-yellow-800"
+                            h.patrol_group ? "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200" : "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-200"
                           )}>
                             <Shield className="w-3 h-3" />
                             {getGroupLabel(h.patrol_group)}
                           </span>
                         )}
                       </td>
-                      <td className="py-3">
+                      <td className="py-3 px-2 whitespace-nowrap">
                         <div className="flex flex-col gap-1 items-start">
                           <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium", getStatusBadgeColor(h.status))}>
                             {getStatusLabel(h.status)}
@@ -1177,34 +1126,18 @@ export default function DataWargaPage() {
                           </span>
                         </div>
                       </td>
-                      <div className="md:col-span-2 rounded-lg bg-muted/50 border border-border p-3">
-                <label htmlFor="cleanlinessSubscribedAdd" className="flex items-start gap-2.5 cursor-pointer">
-                  <input
-                    id="cleanlinessSubscribedAdd"
-                    type="checkbox"
-                    checked={cleanlinessSubscribed}
-                    onChange={(e) => setCleanlinessSubscribed(e.target.checked)}
-                    className="mt-0.5 rounded border-input"
-                  />
-                  <span className="text-xs leading-relaxed">
-                    <strong className="text-foreground">Berlangganan Kebersihan (+ Rp 40.000/bulan)</strong>
-                    <span className="block text-muted-foreground">
-                      Iuran Kas Warga Rp 10.000/bulan wajib bagi setiap warga. Centang jika rumah ini ikut berlangganan kebersihan (Total Rp 50.000/bln).
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              {isKetua && (
-                        <td className="py-3 text-right space-x-1.5 whitespace-nowrap">
-                          <Button size="sm" variant="outline" onClick={() => handleStartEdit(h)}>
-                            <Pencil className="w-3.5 h-3.5" /> Edit
-                          </Button>
-                          {h.id !== user?.house_id && (
-                            <Button size="sm" variant="destructive" onClick={() => setDeletingHouse(h)}>
-                              <Trash2 className="w-3.5 h-3.5" /> Hapus
+                      {isKetua && (
+                        <td className="py-3 px-2 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button size="sm" variant="outline" onClick={() => handleStartEdit(h)}>
+                              <Pencil className="w-3.5 h-3.5" /> Edit
                             </Button>
-                          )}
+                            {h.id !== user?.house_id && (
+                              <Button size="sm" variant="destructive" onClick={() => setDeletingHouse(h)}>
+                                <Trash2 className="w-3.5 h-3.5" /> Hapus
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       )}
                     </tr>

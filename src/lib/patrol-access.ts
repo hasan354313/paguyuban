@@ -74,11 +74,10 @@ export function getNextPatrolDateForGroup(group: PatrolDay, now: Date = new Date
   return `${yyyy}-${mm}-${dd}`;
 }
 
-export const UNLIMITED_SCAN_USERNAMES = ["admin.scan"];
+export const UNLIMITED_SCAN_USERNAMES: string[] = [];
 
 /**
  * Mengecek apakah user adalah anggota ronda malam ini dan berada pada jam ronda aktif (19:00 - 05:00).
- * Akun khusus pada UNLIMITED_SCAN_USERNAMES memiliki akses scan 24 jam tanpa batas jadwal.
  */
 export function checkPatrolScanAccess(
   user: User | null,

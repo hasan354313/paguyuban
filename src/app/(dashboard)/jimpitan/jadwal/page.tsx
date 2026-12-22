@@ -317,24 +317,44 @@ export default function JadwalRondaPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="space-y-2.5 md:hidden">
+            {schedules.map((s) => (
+              <div key={s.id} className="rounded-xl border border-border p-3.5 flex items-center justify-between gap-3 bg-background">
+                <div>
+                  <p className="font-semibold text-sm">{getUserName(s.user_id)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatDate(s.patrol_date)} • Dibuat: {getUserName(s.created_by)}
+                  </p>
+                </div>
+                {canManage && (
+                  <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(s.id)} aria-label="Hapus jadwal">
+                    <Trash2 className="w-4 h-4 text-destructive" />
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
-                  <th className="pb-3 font-medium">Tanggal</th>
-                  <th className="pb-3 font-medium">Petugas Ronda</th>
-                  <th className="pb-3 font-medium">Dibuat Oleh</th>
-                  {canManage && <th className="pb-3 font-medium text-right">Aksi</th>}
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Tanggal</th>
+                  <th className="pb-3 px-2 font-medium">Petugas Ronda</th>
+                  <th className="pb-3 px-2 font-medium">Dibuat Oleh</th>
+                  {canManage && <th className="pb-3 px-2 font-medium text-right whitespace-nowrap">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {schedules.map((s) => (
                   <tr key={s.id} className="hover:bg-muted/50">
-                    <td className="py-3 font-medium">{formatDate(s.patrol_date)}</td>
-                    <td className="py-3">{getUserName(s.user_id)}</td>
-                    <td className="py-3 text-muted-foreground">{getUserName(s.created_by)}</td>
+                    <td className="py-3 px-2 font-medium whitespace-nowrap">{formatDate(s.patrol_date)}</td>
+                    <td className="py-3 px-2">{getUserName(s.user_id)}</td>
+                    <td className="py-3 px-2 text-muted-foreground">{getUserName(s.created_by)}</td>
                     {canManage && (
-                      <td className="py-3 text-right">
+                      <td className="py-3 px-2 text-right whitespace-nowrap">
                         <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(s.id)}>
                           <Trash2 className="w-4 h-4 text-destructive" />
                         </Button>

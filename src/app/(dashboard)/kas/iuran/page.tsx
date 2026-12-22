@@ -405,70 +405,72 @@ export default function IuranWargaPage() {
       )}
 
       {/* Period & Filter */}
-      <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-        {!isWarga ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {recentPeriods.map((p) => (
-              <Button
-                key={p}
-                variant={selectedPeriod === p ? "default" : "outline"}
-                size="sm"
-                onClick={() => setSelectedPeriod(p)}
-              >
-                {formatPeriodMonth(p)}
-              </Button>
-            ))}
-            <select
-              aria-label="Pilih bulan sebelumnya"
-              className={cn(
-                "h-9 rounded-lg border px-3 text-xs sm:text-sm font-medium bg-background",
-                !recentPeriods.includes(selectedPeriod)
-                  ? "border-primary text-primary ring-1 ring-primary"
-                  : "border-input text-foreground"
-              )}
-              value={!recentPeriods.includes(selectedPeriod) ? selectedPeriod : ""}
-              onChange={(e) => {
-                if (e.target.value) setSelectedPeriod(e.target.value);
-              }}
-            >
-              <option value="">Bulan Sebelumnya...</option>
-              <option value="all">Semua Bulan (Rekap Total)</option>
-              {olderPeriods.map((p) => (
-                <option key={p} value={p}>
+      <Card>
+        <CardContent className="p-4 flex flex-col lg:flex-row gap-3 lg:items-center justify-between">
+          {!isWarga ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {recentPeriods.map((p) => (
+                <Button
+                  key={p}
+                  variant={selectedPeriod === p ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setSelectedPeriod(p)}
+                >
                   {formatPeriodMonth(p)}
-                </option>
+                </Button>
               ))}
-            </select>
-          </div>
-        ) : (
-          <div className="text-sm font-medium text-muted-foreground">
-            Riwayat Tagihan Rumah Blok {myHouse?.block_number}
-          </div>
-        )}
-
-        <div className="flex gap-2 w-full sm:w-auto">
-          {!isWarga && (
-            <div className="relative flex-1 sm:w-64">
-              <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
-              <Input
-                placeholder="Cari blok atau nama..."
-                className="pl-9"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
+              <select
+                aria-label="Pilih bulan sebelumnya"
+                className={cn(
+                  "h-9 rounded-lg border px-3 text-xs sm:text-sm font-medium bg-background",
+                  !recentPeriods.includes(selectedPeriod)
+                    ? "border-primary text-primary ring-1 ring-primary"
+                    : "border-input text-foreground"
+                )}
+                value={!recentPeriods.includes(selectedPeriod) ? selectedPeriod : ""}
+                onChange={(e) => {
+                  if (e.target.value) setSelectedPeriod(e.target.value);
+                }}
+              >
+                <option value="">Bulan Sebelumnya...</option>
+                <option value="all">Semua Bulan (Rekap Total)</option>
+                {olderPeriods.map((p) => (
+                  <option key={p} value={p}>
+                    {formatPeriodMonth(p)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="text-sm font-medium text-muted-foreground">
+              Riwayat Tagihan Rumah Blok {myHouse?.block_number}
             </div>
           )}
-          <select
-            className="h-10 rounded-lg border border-input bg-background px-3 text-sm"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as "all" | "paid" | "unpaid")}
-          >
-            <option value="all">Semua Status</option>
-            <option value="paid">Lunas</option>
-            <option value="unpaid">Belum Bayar</option>
-          </select>
-        </div>
-      </div>
+
+          <div className="flex flex-col sm:flex-row gap-2 w-full lg:w-auto">
+            {!isWarga && (
+              <div className="relative flex-1 sm:w-56">
+                <Search className="w-4 h-4 absolute left-3 top-2.5 text-muted-foreground" />
+                <Input
+                  placeholder="Cari blok atau nama..."
+                  className="pl-9 h-9"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+            )}
+            <select
+              className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as "all" | "paid" | "unpaid")}
+            >
+              <option value="all">Semua Status</option>
+              <option value="paid">Lunas</option>
+              <option value="unpaid">Belum Bayar</option>
+            </select>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Stats */}
       {!isWarga && (
@@ -517,17 +519,97 @@ export default function IuranWargaPage() {
           <CardDescription>Menampilkan {filteredBills.length} catatan tagihan</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View */}
+          <div className="space-y-3 md:hidden">
+            {filteredBills.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-6">
+                Tidak ada tagihan yang sesuai filter.
+              </p>
+            ) : (
+              filteredBills.map((bill) => {
+                const house = bill.house || housesList.find((h) => h.id === bill.house_id);
+                const kasAmt = getKasAmt(bill);
+                const cleanAmt = getCleanAmt(bill);
+                const isSubscribed = house ? house.cleanliness_subscribed !== false : cleanAmt > 0;
+                return (
+                  <div key={bill.id} className="rounded-xl border border-border p-4 space-y-3 bg-background">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-base">
+                          {isWarga ? formatPeriodMonth(bill.period_month) : `Blok ${house?.block_number || "-"}`}
+                        </p>
+                        <p className="text-xs text-muted-foreground">{house?.head_of_family || "-"}</p>
+                      </div>
+                      <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium shrink-0", getStatusBadgeColor(bill.status))}>
+                        {getStatusLabel(bill.status)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 p-2.5 text-xs">
+                      <div>
+                        <span className="text-muted-foreground block">Kas (Wajib)</span>
+                        <span className="font-semibold tabular-nums">{formatCurrency(kasAmt)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Kebersihan</span>
+                        <label className="inline-flex items-center gap-1.5 mt-0.5 cursor-pointer">
+                          {canEdit && house && (
+                            <input
+                              type="checkbox"
+                              checked={isSubscribed}
+                              aria-label={`Langganan kebersihan ${house.block_number}`}
+                              onChange={(e) => handleToggleCleanliness(house.id, e.target.checked)}
+                              className="h-3.5 w-3.5 rounded border-input accent-primary"
+                            />
+                          )}
+                          <span className={cn("font-semibold tabular-nums", cleanAmt === 0 && "text-muted-foreground")}>
+                            {cleanAmt > 0 ? formatCurrency(cleanAmt) : "Rp 0 (Tidak)"}
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
+                      <div>
+                        <span className="text-xs text-muted-foreground">Total: </span>
+                        <span className="text-base font-bold tabular-nums">{formatCurrency(bill.amount)}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 justify-end">
+                        {bill.status === "unpaid" && canEdit && (
+                          <Button size="sm" variant="success" onClick={() => handleMarkPaid(bill.id)}>
+                            Tandai Lunas
+                          </Button>
+                        )}
+                        {bill.status === "paid" && (
+                          <>
+                            <Button size="sm" variant="outline" onClick={() => setPrintBill(bill)}>
+                              <Printer className="w-3.5 h-3.5" /> Cetak
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => handleOpenWaPreview(bill)}>
+                              <Send className="w-3.5 h-3.5" /> Kwitansi WA
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
-                  <th className="pb-3 font-medium">{isWarga ? "Periode" : "Blok"}</th>
-                  <th className="pb-3 font-medium">Kepala Keluarga</th>
-                  <th className="pb-3 font-medium">Kas (Wajib)</th>
-                  <th className="pb-3 font-medium">Langganan Kebersihan</th>
-                  <th className="pb-3 font-medium">Total</th>
-                  <th className="pb-3 font-medium">Status</th>
-                  <th className="pb-3 font-medium text-right">Aksi</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">{isWarga ? "Periode" : "Blok"}</th>
+                  <th className="pb-3 px-2 font-medium">Kepala Keluarga</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Kas (Wajib)</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Langganan Kebersihan</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Total</th>
+                  <th className="pb-3 px-2 font-medium whitespace-nowrap">Status</th>
+                  <th className="pb-3 px-2 font-medium text-right whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -538,13 +620,13 @@ export default function IuranWargaPage() {
                   const isSubscribed = house ? house.cleanliness_subscribed !== false : cleanAmt > 0;
                   return (
                     <tr key={bill.id} className="hover:bg-muted/50">
-                      <td className="py-3 font-semibold">
+                      <td className="py-3 px-2 font-semibold whitespace-nowrap">
                         {isWarga ? formatPeriodMonth(bill.period_month) : house?.block_number}
                       </td>
-                      <td className="py-3">{house?.head_of_family}</td>
-                      <td className="py-3 text-muted-foreground">{formatCurrency(kasAmt)}</td>
-                      <td className="py-3">
-                        <div className="flex items-center gap-2">
+                      <td className="py-3 px-2">{house?.head_of_family}</td>
+                      <td className="py-3 px-2 text-muted-foreground tabular-nums whitespace-nowrap">{formatCurrency(kasAmt)}</td>
+                      <td className="py-3 px-2 whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
                           {canEdit && house && (
                             <input
                               type="checkbox"
@@ -555,35 +637,37 @@ export default function IuranWargaPage() {
                               className="h-4 w-4 rounded border-input cursor-pointer accent-primary"
                             />
                           )}
-                          <span className={cn("text-xs", cleanAmt > 0 ? "text-muted-foreground" : "text-muted-foreground/70 italic")}>
+                          <span className={cn("text-xs tabular-nums", cleanAmt > 0 ? "text-muted-foreground" : "text-muted-foreground/70 italic")}>
                             {cleanAmt > 0 ? formatCurrency(cleanAmt) : "Rp 0 (Tidak)"}
                           </span>
                         </div>
                       </td>
-                      <td className="py-3 font-semibold">{formatCurrency(bill.amount)}</td>
-                      <td className="py-3">
+                      <td className="py-3 px-2 font-semibold tabular-nums whitespace-nowrap">{formatCurrency(bill.amount)}</td>
+                      <td className="py-3 px-2 whitespace-nowrap">
                         <span className={cn("text-xs px-2.5 py-0.5 rounded-full font-medium", getStatusBadgeColor(bill.status))}>
                           {getStatusLabel(bill.status)}
                         </span>
                       </td>
-                      <td className="py-3 text-right space-x-2">
-                        {bill.status === "unpaid" && canEdit && (
-                          <Button size="sm" variant="success" onClick={() => handleMarkPaid(bill.id)}>
-                            Tandai Lunas
-                          </Button>
-                        )}
-                        {bill.status === "paid" && (
-                          <>
-                            <Button size="sm" variant="outline" onClick={() => setPrintBill(bill)}>
-                              <Printer className="w-3.5 h-3.5" />
-                              Cetak
+                      <td className="py-3 px-2 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {bill.status === "unpaid" && canEdit && (
+                            <Button size="sm" variant="success" onClick={() => handleMarkPaid(bill.id)}>
+                              Tandai Lunas
                             </Button>
-                            <Button size="sm" variant="outline" onClick={() => handleOpenWaPreview(bill)}>
-                              <Send className="w-3.5 h-3.5" />
-                              Kwitansi WA
-                            </Button>
-                          </>
-                        )}
+                          )}
+                          {bill.status === "paid" && (
+                            <>
+                              <Button size="sm" variant="outline" onClick={() => setPrintBill(bill)}>
+                                <Printer className="w-3.5 h-3.5" />
+                                Cetak
+                              </Button>
+                              <Button size="sm" variant="outline" onClick={() => handleOpenWaPreview(bill)}>
+                                <Send className="w-3.5 h-3.5" />
+                                Kwitansi WA
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

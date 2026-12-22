@@ -34,6 +34,7 @@ services:
       - "3001:3000"
     environment:
       DATABASE_URL: mysql://${MYSQL_USER:-paguyuban}:${MYSQL_PASSWORD:-paguyuban_pass_123}@db:3306/${MYSQL_DATABASE:-paguyuban_db}
+      SESSION_SECRET: ${SESSION_SECRET:-paguyuban-patrem-secret-key-ubah-saat-deploy-production}
       AUTH_SECRET: ${AUTH_SECRET:-paguyuban-secret-key-ubah-saat-deploy-production}
       TZ: Asia/Jakarta
 
