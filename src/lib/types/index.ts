@@ -172,6 +172,11 @@ export interface InventoryLoan {
   damage_fee_paid_at?: string | null;
   damage_fee_received_by?: string | null;
   handled_by: string | null;
+  delete_request_status?: 'pending' | 'rejected' | null;
+  delete_requested_by?: string | null;
+  delete_requested_at?: string | null;
+  delete_rejected_by?: string | null;
+  delete_rejected_at?: string | null;
   item?: InventoryItem;
   borrower?: User;
   handler?: User;

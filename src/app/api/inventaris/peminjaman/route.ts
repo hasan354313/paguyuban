@@ -1,7 +1,22 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { ROLE_PERMISSIONS } from "@/lib/constants";
 import { getCurrentUser, sanitizeUser, writeAuditLog } from "@/lib/server-auth";
 import { makeRecordId } from "@/lib/utils";
+
+function validateLoanHistoryDeletable(loan: {
+  status: string;
+  damage_fee: number;
+  damage_fee_status: string;
+}): string | null {
+  if (loan.status !== "returned" && loan.status !== "rejected") {
+    return "Hanya riwayat peminjaman yang sudah dikembalikan atau ditolak yang dapat dihapus.";
+  }
+  if (loan.damage_fee > 0 && loan.damage_fee_status === "unpaid") {
+    return "Riwayat dengan denda kerusakan belum lunas tidak dapat dihapus. Lunasi denda di Bendahara terlebih dahulu.";
+  }
+  return null;
+}
 
 export async function GET() {
   try {
@@ -68,11 +83,17 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   try {
     const actor = await getCurrentUser();
-    if (!actor || !["ketua", "inventaris"].includes(actor.role)) {
-      return NextResponse.json({ error: "Hanya Seksi Inventaris atau Ketua yang dapat memproses" }, { status: 403 });
+    if (!actor) {
+      return NextResponse.json({ error: "Sesi belum aktif. Silakan login kembali." }, { status: 401 });
     }
 
-    const { loan_id, status, damage_fee, damage_fee_notes } = await req.json();
+    const body = await req.json();
+    const { action, loan_id, status, damage_fee, damage_fee_notes } = body;
+
+    if (!loan_id) {
+      return NextResponse.json({ error: "ID peminjaman wajib diisi" }, { status: 400 });
+    }
+
     const existing = await prisma.inventoryLoan.findUnique({
       where: { id: loan_id },
       include: { item: true, borrower: true },
@@ -80,6 +101,132 @@ export async function PATCH(req: Request) {
 
     if (!existing) {
       return NextResponse.json({ error: "Data peminjaman tidak ditemukan" }, { status: 404 });
+    }
+
+    // 1. Seksi Inventaris mengajukan penghapusan riwayat peminjaman (menunggu persetujuan Ketua)
+    if (action === "request_delete") {
+      if (actor.role !== "inventaris") {
+        return NextResponse.json(
+          { error: "Pengajuan penghapusan riwayat peminjaman khusus dilakukan oleh Seksi Inventaris." },
+          { status: 403 }
+        );
+      }
+      const blockReason = validateLoanHistoryDeletable(existing);
+      if (blockReason) {
+        return NextResponse.json({ error: blockReason }, { status: 400 });
+      }
+      if (existing.delete_request_status === "pending") {
+        return NextResponse.json(
+          { error: "Permintaan hapus untuk riwayat ini sudah diajukan dan menunggu persetujuan Ketua." },
+          { status: 400 }
+        );
+      }
+
+      const updated = await prisma.inventoryLoan.update({
+        where: { id: existing.id },
+        data: {
+          delete_request_status: "pending",
+          delete_requested_by: actor.id,
+          delete_requested_at: new Date(),
+          delete_rejected_by: null,
+          delete_rejected_at: null,
+        },
+      });
+
+      await writeAuditLog({
+        userId: actor.id,
+        action: "UPDATE",
+        tableName: "inventory_loans",
+        recordId: existing.id,
+        oldValues: { delete_request_status: existing.delete_request_status },
+        newValues: { delete_request_status: "pending", requested_by: actor.id },
+      });
+
+      return NextResponse.json({ loan: updated });
+    }
+
+    // 2. Ketua Paguyuban menyetujui penghapusan riwayat peminjaman dari Seksi Inventaris
+    if (action === "approve_delete") {
+      if (!ROLE_PERMISSIONS[actor.role]?.inventaris.approve_delete) {
+        return NextResponse.json(
+          { error: "Hanya Ketua Paguyuban yang berhak menyetujui penghapusan riwayat peminjaman." },
+          { status: 403 }
+        );
+      }
+      if (existing.delete_request_status !== "pending") {
+        return NextResponse.json(
+          { error: "Riwayat ini belum memiliki pengajuan hapus dari Seksi Inventaris." },
+          { status: 400 }
+        );
+      }
+      const blockReason = validateLoanHistoryDeletable(existing);
+      if (blockReason) {
+        return NextResponse.json({ error: blockReason }, { status: 400 });
+      }
+
+      await prisma.inventoryLoan.delete({ where: { id: existing.id } });
+
+      await writeAuditLog({
+        userId: actor.id,
+        action: "DELETE",
+        tableName: "inventory_loans",
+        recordId: existing.id,
+        oldValues: {
+          item_id: existing.item_id,
+          item_name: existing.item.name,
+          borrower_id: existing.borrower_id,
+          borrower_name: existing.borrower.full_name,
+          qty: existing.qty,
+          loan_date: existing.loan_date,
+          due_date: existing.due_date,
+          status: existing.status,
+          damage_fee: existing.damage_fee,
+          delete_requested_by: existing.delete_requested_by,
+          approved_by: actor.id,
+        },
+      });
+
+      return NextResponse.json({ ok: true, deletedLoanId: existing.id });
+    }
+
+    // 3. Ketua Paguyuban menolak pengajuan penghapusan riwayat peminjaman
+    if (action === "reject_delete") {
+      if (!ROLE_PERMISSIONS[actor.role]?.inventaris.approve_delete) {
+        return NextResponse.json(
+          { error: "Hanya Ketua Paguyuban yang berhak menolak pengajuan penghapusan." },
+          { status: 403 }
+        );
+      }
+      if (existing.delete_request_status !== "pending") {
+        return NextResponse.json(
+          { error: "Tidak ada pengajuan penghapusan yang menunggu persetujuan pada riwayat ini." },
+          { status: 400 }
+        );
+      }
+
+      const updated = await prisma.inventoryLoan.update({
+        where: { id: existing.id },
+        data: {
+          delete_request_status: "rejected",
+          delete_rejected_by: actor.id,
+          delete_rejected_at: new Date(),
+        },
+      });
+
+      await writeAuditLog({
+        userId: actor.id,
+        action: "REJECT",
+        tableName: "inventory_loans",
+        recordId: existing.id,
+        oldValues: { delete_request_status: existing.delete_request_status },
+        newValues: { delete_request_status: "rejected", rejected_by: actor.id },
+      });
+
+      return NextResponse.json({ loan: updated });
+    }
+
+    if (!["ketua", "inventaris"].includes(actor.role)) {
+      return NextResponse.json({ error: "Hanya Seksi Inventaris atau Ketua yang dapat memproses" }, { status: 403 });
     }
 
     const fee = Number(damage_fee) || 0;

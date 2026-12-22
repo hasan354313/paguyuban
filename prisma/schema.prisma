@@ -341,6 +341,11 @@ model InventoryLoan {
   damage_fee_paid_at       DateTime?
   damage_fee_received_by   String?
   handled_by               String?
+  delete_request_status    String?         @db.VarChar(20)
+  delete_requested_by      String?
+  delete_requested_at      DateTime?
+  delete_rejected_by       String?
+  delete_rejected_at       DateTime?
   created_at               DateTime        @default(now())
 
   item     InventoryItem @relation(fields: [item_id], references: [id], onDelete: Cascade)
