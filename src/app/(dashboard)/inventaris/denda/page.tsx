@@ -6,7 +6,6 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
-import { mockInventoryLoans, mockInventoryItems, mockUsers, mockHouses } from "@/lib/mock-data";
 import { type InventoryLoan, type InventoryItem, type User } from "@/lib/types";
 import { formatCurrency, formatDate, cn } from "@/lib/utils";
 
@@ -16,27 +15,40 @@ export default function DendaPeminjamanPage() {
   const canReceiveToCash = !!user && ["ketua", "bendahara"].includes(user.role);
   const canAccessPage = !!user && ["ketua", "wakil", "bendahara", "inventaris"].includes(user.role);
 
-  const [loans, setLoans] = useState<InventoryLoan[]>(mockInventoryLoans);
-  const [items, setItems] = useState<InventoryItem[]>(mockInventoryItems);
-  const [users, setUsers] = useState<User[]>(mockUsers);
+  const [loans, setLoans] = useState<InventoryLoan[]>([]);
+  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Form input denda
   const eligibleLoans = loans.filter((l) => l.status !== "rejected" && l.damage_fee === 0);
-  const [selectedLoanId, setSelectedLoanId] = useState<string>(eligibleLoans[0]?.id || "");
+  const [selectedLoanId, setSelectedLoanId] = useState<string>("");
   const [fineAmount, setFineAmount] = useState<string>("50000");
   const [fineNotes, setFineNotes] = useState<string>("");
 
   useEffect(() => {
+    let active = true;
     fetch("/api/inventaris/denda")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.loans?.length) setLoans(data.loans);
-        if (data?.items?.length) setItems(data.items);
-        if (data?.users?.length) setUsers(data.users);
+      .then(async (res) => ({ ok: res.ok, data: await res.json() }))
+      .then(({ ok, data }) => {
+        if (!active) return;
+        if (!ok) {
+          setErrorMsg(data?.error || "Gagal memuat data denda peminjaman.");
+          return;
+        }
+        if (Array.isArray(data?.loans)) setLoans(data.loans);
+        if (Array.isArray(data?.items)) setItems(data.items);
+        if (Array.isArray(data?.users)) setUsers(data.users);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!active) return;
+        setErrorMsg("Tidak dapat terhubung ke server/database.");
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const getItemName = (loan: InventoryLoan) => {
@@ -45,10 +57,9 @@ export default function DendaPeminjamanPage() {
 
   const getBorrowerInfo = (borrowerId: string) => {
     const u = users.find((usr) => usr.id === borrowerId);
-    const house = mockHouses.find((h) => h.id === u?.house_id);
     return {
       name: u?.full_name || borrowerId,
-      block: house?.block_number || "-",
+      block: u?.house?.block_number || "-",
     };
   };
 
@@ -61,6 +72,8 @@ export default function DendaPeminjamanPage() {
 
   const handleRecordFine = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
+    setFeedback(null);
     const fee = parseInt(fineAmount, 10) || 0;
     if (!selectedLoanId || fee <= 0) return;
 
@@ -77,40 +90,27 @@ export default function DendaPeminjamanPage() {
           damage_fee_notes: fineNotes,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.loan) {
-          setLoans((prev) => prev.map((l) => (l.id === selectedLoanId ? data.loan : l)));
-          setShowForm(false);
-          setFineNotes("");
-          setFeedback(`Denda sebesar ${formatCurrency(fee)} dicatat dan otomatis tampil di dashboard warga peminjam.`);
-          return;
-        }
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data?.error || "Gagal mencatat denda peminjaman.");
+        return;
       }
-    } catch {}
-
-    setLoans((prev) =>
-      prev.map((l) =>
-        l.id === selectedLoanId
-          ? {
-              ...l,
-              status: "returned",
-              returned_at: l.returned_at || new Date().toISOString(),
-              damage_fee: fee,
-              damage_fee_status: "unpaid",
-              damage_fee_notes: fineNotes.trim() || "Denda kerusakan / keterlambatan",
-              handled_by: user?.id || "usr-7",
-            }
-          : l
-      )
-    );
-    setShowForm(false);
-    setFineNotes("");
-    setFeedback(`Denda sebesar ${formatCurrency(fee)} dicatat dan otomatis tampil di dashboard warga peminjam.`);
+      if (data.loan) {
+        setLoans((prev) => prev.map((l) => (l.id === selectedLoanId ? data.loan : l)));
+        setSelectedLoanId("");
+        setShowForm(false);
+        setFineNotes("");
+        setFeedback(`Denda sebesar ${formatCurrency(fee)} dicatat dan otomatis tampil di dashboard warga peminjam.`);
+      }
+    } catch {
+      setErrorMsg("Tidak dapat terhubung ke server/database.");
+    }
   };
 
   const handleReceiveToCash = async (loan: InventoryLoan) => {
     if (!canReceiveToCash) return;
+    setErrorMsg(null);
+    setFeedback(null);
     try {
       const res = await fetch("/api/inventaris/denda", {
         method: "PATCH",
@@ -120,29 +120,18 @@ export default function DendaPeminjamanPage() {
         },
         body: JSON.stringify({ loan_id: loan.id }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.loan) {
-          setLoans((prev) => prev.map((l) => (l.id === loan.id ? data.loan : l)));
-          setFeedback(`Pembayaran denda ${formatCurrency(loan.damage_fee)} diterima & otomatis masuk ke Buku Kas Umum.`);
-          return;
-        }
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data?.error || "Gagal memverifikasi penerimaan denda.");
+        return;
       }
-    } catch {}
-
-    setLoans((prev) =>
-      prev.map((l) =>
-        l.id === loan.id
-          ? {
-              ...l,
-              damage_fee_status: "paid",
-              damage_fee_paid_at: new Date().toISOString(),
-              damage_fee_received_by: user?.id || "usr-5",
-            }
-          : l
-      )
-    );
-    setFeedback(`Pembayaran denda ${formatCurrency(loan.damage_fee)} diterima & otomatis masuk ke Buku Kas Umum.`);
+      if (data.loan) {
+        setLoans((prev) => prev.map((l) => (l.id === loan.id ? data.loan : l)));
+        setFeedback(`Pembayaran denda ${formatCurrency(loan.damage_fee)} diterima & otomatis masuk ke Buku Kas Umum.`);
+      }
+    } catch {
+      setErrorMsg("Tidak dapat terhubung ke server/database.");
+    }
   };
 
   if (!canAccessPage) {
@@ -175,6 +164,13 @@ export default function DendaPeminjamanPage() {
           </Button>
         )}
       </div>
+
+      {errorMsg && (
+        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 rounded-xl p-4 flex items-center gap-2 text-sm">
+          <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
 
       {feedback && (
         <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-800 dark:text-green-200 rounded-xl p-4 flex items-center gap-2 text-sm">
