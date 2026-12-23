@@ -1,14 +1,14 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { Plus, CheckCircle, XCircle, RotateCcw, AlertTriangle, X, Trash2, Clock, CheckCircle2, AlertCircle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
-import { mockInventoryLoans, mockInventoryItems, mockUsers } from "@/lib/mock-data";
+import { mockInventoryItems } from "@/lib/mock-data";
 import { type InventoryLoan, type InventoryItem, type User } from "@/lib/types";
-import { formatCurrency, formatDate, cn, getStatusBadgeColor, getStatusLabel, generateId } from "@/lib/utils";
+import { formatCurrency, formatDate, cn, getStatusBadgeColor, getStatusLabel } from "@/lib/utils";
 
 export default function PeminjamanInventarisPage() {
   const { user, hasPermission } = useAuth();
@@ -17,9 +17,9 @@ export default function PeminjamanInventarisPage() {
   const canApproveDelete = hasPermission("inventaris", "approve_delete");
   const showActionColumn = canApprove || isInventaris || canApproveDelete;
 
-  const [loans, setLoans] = useState<InventoryLoan[]>(mockInventoryLoans);
+  const [loans, setLoans] = useState<InventoryLoan[]>([]);
   const [items, setItems] = useState<InventoryItem[]>(mockInventoryItems);
-  const [usersList, setUsersList] = useState<User[]>(mockUsers);
+  const [usersList, setUsersList] = useState<User[]>([]);
   const [showRequestForm, setShowRequestForm] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -27,25 +27,65 @@ export default function PeminjamanInventarisPage() {
   const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
   const [processingDeleteId, setProcessingDeleteId] = useState<string | null>(null);
 
-  useEffect(() => {
-    const now = new Date();
-    const due = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2);
-    setLoanDate(now.toLocaleDateString("en-CA"));
-    setDueDate(due.toLocaleDateString("en-CA"));
-    fetch("/api/inventaris/peminjaman")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data?.loans)) setLoans(data.loans);
-        if (Array.isArray(data?.items)) setItems(data.items);
-        if (Array.isArray(data?.users)) setUsersList(data.users);
-      })
-      .catch(() => {});
-  }, []);
-
   const [itemId, setItemId] = useState(mockInventoryItems[0].id);
   const [qty, setQty] = useState("1");
   const [loanDate, setLoanDate] = useState("");
   const [dueDate, setDueDate] = useState("");
+
+  const loadLoansData = useCallback(async () => {
+    try {
+      const res = await fetch("/api/inventaris/peminjaman");
+      const data = await res.json();
+      if (!res.ok) {
+        setActionMsg({
+          type: "error",
+          text: data?.error || "Gagal memuat data peminjaman dari server.",
+        });
+        return;
+      }
+      if (Array.isArray(data?.loans)) setLoans(data.loans);
+      if (Array.isArray(data?.items)) setItems(data.items);
+      if (Array.isArray(data?.users)) setUsersList(data.users);
+    } catch {
+      setActionMsg({
+        type: "error",
+        text: "Tidak dapat terhubung ke server/database saat memuat data peminjaman.",
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/inventaris/peminjaman")
+      .then(async (res) => ({ ok: res.ok, data: await res.json() }))
+      .then(({ ok, data }) => {
+        if (!active) return;
+        const now = new Date();
+        const due = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2);
+        setLoanDate((prev) => prev || now.toLocaleDateString("en-CA"));
+        setDueDate((prev) => prev || due.toLocaleDateString("en-CA"));
+        if (!ok) {
+          setActionMsg({
+            type: "error",
+            text: data?.error || "Gagal memuat data peminjaman dari server.",
+          });
+          return;
+        }
+        if (Array.isArray(data?.loans)) setLoans(data.loans);
+        if (Array.isArray(data?.items)) setItems(data.items);
+        if (Array.isArray(data?.users)) setUsersList(data.users);
+      })
+      .catch(() => {
+        if (!active) return;
+        setActionMsg({
+          type: "error",
+          text: "Tidak dapat terhubung ke server/database saat memuat data peminjaman.",
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const getItem = (id: string) => items.find((i) => i.id === id);
   const getUserName = (id: string) => usersList.find((u) => u.id === id)?.full_name || id;
@@ -67,6 +107,7 @@ export default function PeminjamanInventarisPage() {
   const handleRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setActionMsg(null);
 
     if (isStockInvalid) {
       setErrorMsg(stockWarningMessage || "Jumlah peminjaman tidak valid.");
@@ -84,34 +125,19 @@ export default function PeminjamanInventarisPage() {
           due_date: dueDate,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.loan) {
-          setLoans((prev) => [data.loan, ...prev]);
-          setShowRequestForm(false);
-          return;
-        }
-      } else if (res.status === 400) {
-        const data = await res.json();
-        setErrorMsg(data.error || "Stok tidak mencukupi.");
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data?.error || "Gagal mengajukan peminjaman.");
         return;
       }
-    } catch {}
-
-    const newLoan: InventoryLoan = {
-      id: `loan-${generateId()}`,
-      item_id: itemId,
-      borrower_id: user?.id || "usr-8",
-      qty: requestedQty,
-      loan_date: loanDate,
-      due_date: dueDate,
-      returned_at: null,
-      status: "requested",
-      damage_fee: 0,
-      handled_by: null,
-    };
-    setLoans((prev) => [newLoan, ...prev]);
-    setShowRequestForm(false);
+      if (data.loan) {
+        setLoans((prev) => [data.loan, ...prev]);
+        setShowRequestForm(false);
+        setActionMsg({ type: "success", text: "Pengajuan peminjaman berhasil dikirim." });
+      }
+    } catch {
+      setErrorMsg("Tidak dapat terhubung ke server/database.");
+    }
   };
 
   const [returningLoan, setReturningLoan] = useState<InventoryLoan | null>(null);
@@ -124,7 +150,8 @@ export default function PeminjamanInventarisPage() {
     status: InventoryLoan["status"],
     damageFee = 0,
     damageFeeNotes = ""
-  ) => {
+  ): Promise<boolean> => {
+    setActionMsg(null);
     try {
       const res = await fetch("/api/inventaris/peminjaman", {
         method: "PATCH",
@@ -136,32 +163,17 @@ export default function PeminjamanInventarisPage() {
           damage_fee_notes: damageFeeNotes,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.loan) {
-          setLoans((prev) => prev.map((l) => (l.id === loanId ? data.loan : l)));
-          return;
-        }
+      const data = await res.json();
+      if (!res.ok) {
+        setActionMsg({ type: "error", text: data?.error || "Gagal memperbarui status peminjaman." });
+        return false;
       }
-    } catch {}
-
-    setLoans((prev) =>
-      prev.map((l) =>
-        l.id === loanId
-          ? {
-              ...l,
-              status,
-              handled_by: user?.id || "usr-7",
-              returned_at: status === "returned" ? new Date().toISOString() : l.returned_at,
-              damage_fee: status === "returned" ? damageFee : l.damage_fee,
-              damage_fee_status:
-                status === "returned" ? (damageFee > 0 ? "unpaid" : "none") : l.damage_fee_status,
-              damage_fee_notes:
-                status === "returned" && damageFeeNotes ? damageFeeNotes : l.damage_fee_notes,
-            }
-          : l
-      )
-    );
+      await loadLoansData();
+      return true;
+    } catch {
+      setActionMsg({ type: "error", text: "Tidak dapat terhubung ke server/database." });
+      return false;
+    }
   };
 
   const handleReturnWithCheck = (loan: InventoryLoan) => {
@@ -177,9 +189,9 @@ export default function PeminjamanInventarisPage() {
     const fee = parseInt(returnFineAmount || "0", 10) || 0;
     const notes = returnFineNotes.trim();
     const conditionNote = notes ? `${returnCondition} - ${notes}` : returnCondition;
-    await handleUpdateStatus(returningLoan.id, "returned", fee, conditionNote);
+    const ok = await handleUpdateStatus(returningLoan.id, "returned", fee, conditionNote);
     setReturningLoan(null);
-    if (fee > 0) {
+    if (ok && fee > 0) {
       alert(
         `Barang dikembalikan dengan denda ${formatCurrency(fee)}. Tagihan denda muncul di Dashboard Warga peminjam dan menu Denda Peminjaman Bendahara.`
       );

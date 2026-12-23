@@ -18,6 +18,25 @@ function validateLoanHistoryDeletable(loan: {
   return null;
 }
 
+function getInventoryLoanErrorResponse(error: unknown, fallbackMessage: string) {
+  const code = (error as { code?: string })?.code;
+  const msg = error instanceof Error ? error.message : String(error);
+
+  if (code === "P1001" || msg.includes("Can't reach database server") || msg.includes("Server has closed the connection")) {
+    return NextResponse.json(
+      { error: "Database MySQL belum aktif/terhubung (localhost:3306). Pastikan layanan MySQL/XAMPP berjalan." },
+      { status: 503 }
+    );
+  }
+  if (code === "P2022" || code === "P2021") {
+    return NextResponse.json(
+      { error: `Struktur tabel database belum sinkron (${code}). Jalankan prisma db push / restart server.` },
+      { status: 500 }
+    );
+  }
+  return NextResponse.json({ error: fallbackMessage }, { status: 500 });
+}
+
 export async function GET() {
   try {
     const [loans, items, users] = await Promise.all([
@@ -33,7 +52,7 @@ export async function GET() {
     });
   } catch (error) {
     console.error("GET /api/inventaris/peminjaman error:", error);
-    return NextResponse.json({ error: "Gagal memuat peminjaman" }, { status: 500 });
+    return getInventoryLoanErrorResponse(error, "Gagal memuat peminjaman");
   }
 }
 
@@ -76,7 +95,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ loan });
   } catch (error) {
     console.error("POST /api/inventaris/peminjaman error:", error);
-    return NextResponse.json({ error: "Gagal mengajukan peminjaman" }, { status: 500 });
+    return getInventoryLoanErrorResponse(error, "Gagal mengajukan peminjaman");
   }
 }
 
@@ -133,14 +152,18 @@ export async function PATCH(req: Request) {
         },
       });
 
-      await writeAuditLog({
-        userId: actor.id,
-        action: "UPDATE",
-        tableName: "inventory_loans",
-        recordId: existing.id,
-        oldValues: { delete_request_status: existing.delete_request_status },
-        newValues: { delete_request_status: "pending", requested_by: actor.id },
-      });
+      try {
+        await writeAuditLog({
+          userId: actor.id,
+          action: "UPDATE",
+          tableName: "inventory_loans",
+          recordId: existing.id,
+          oldValues: { delete_request_status: existing.delete_request_status },
+          newValues: { delete_request_status: "pending", requested_by: actor.id },
+        });
+      } catch (auditErr) {
+        console.warn("Audit log warning (request_delete):", auditErr);
+      }
 
       return NextResponse.json({ loan: updated });
     }
@@ -166,25 +189,29 @@ export async function PATCH(req: Request) {
 
       await prisma.inventoryLoan.delete({ where: { id: existing.id } });
 
-      await writeAuditLog({
-        userId: actor.id,
-        action: "DELETE",
-        tableName: "inventory_loans",
-        recordId: existing.id,
-        oldValues: {
-          item_id: existing.item_id,
-          item_name: existing.item.name,
-          borrower_id: existing.borrower_id,
-          borrower_name: existing.borrower.full_name,
-          qty: existing.qty,
-          loan_date: existing.loan_date,
-          due_date: existing.due_date,
-          status: existing.status,
-          damage_fee: existing.damage_fee,
-          delete_requested_by: existing.delete_requested_by,
-          approved_by: actor.id,
-        },
-      });
+      try {
+        await writeAuditLog({
+          userId: actor.id,
+          action: "DELETE",
+          tableName: "inventory_loans",
+          recordId: existing.id,
+          oldValues: {
+            item_id: existing.item_id,
+            item_name: existing.item.name,
+            borrower_id: existing.borrower_id,
+            borrower_name: existing.borrower.full_name,
+            qty: existing.qty,
+            loan_date: existing.loan_date,
+            due_date: existing.due_date,
+            status: existing.status,
+            damage_fee: existing.damage_fee,
+            delete_requested_by: existing.delete_requested_by,
+            approved_by: actor.id,
+          },
+        });
+      } catch (auditErr) {
+        console.warn("Audit log warning (approve_delete):", auditErr);
+      }
 
       return NextResponse.json({ ok: true, deletedLoanId: existing.id });
     }
@@ -213,14 +240,18 @@ export async function PATCH(req: Request) {
         },
       });
 
-      await writeAuditLog({
-        userId: actor.id,
-        action: "REJECT",
-        tableName: "inventory_loans",
-        recordId: existing.id,
-        oldValues: { delete_request_status: existing.delete_request_status },
-        newValues: { delete_request_status: "rejected", rejected_by: actor.id },
-      });
+      try {
+        await writeAuditLog({
+          userId: actor.id,
+          action: "REJECT",
+          tableName: "inventory_loans",
+          recordId: existing.id,
+          oldValues: { delete_request_status: existing.delete_request_status },
+          newValues: { delete_request_status: "rejected", rejected_by: actor.id },
+        });
+      } catch (auditErr) {
+        console.warn("Audit log warning (reject_delete):", auditErr);
+      }
 
       return NextResponse.json({ loan: updated });
     }
@@ -291,18 +322,22 @@ export async function PATCH(req: Request) {
       return loan;
     });
 
-    await writeAuditLog({
-      userId: actor.id,
-      action: "UPDATE",
-      tableName: "inventory_loans",
-      recordId: updatedLoan.id,
-      oldValues: { status: existing.status },
-      newValues: { status, damage_fee: fee },
-    });
+    try {
+      await writeAuditLog({
+        userId: actor.id,
+        action: "UPDATE",
+        tableName: "inventory_loans",
+        recordId: updatedLoan.id,
+        oldValues: { status: existing.status },
+        newValues: { status, damage_fee: fee },
+      });
+    } catch (auditErr) {
+      console.warn("Audit log warning (update loan):", auditErr);
+    }
 
     return NextResponse.json({ loan: updatedLoan });
   } catch (error) {
     console.error("PATCH /api/inventaris/peminjaman error:", error);
-    return NextResponse.json({ error: "Gagal memperbarui status peminjaman" }, { status: 500 });
+    return getInventoryLoanErrorResponse(error, "Gagal memperbarui status peminjaman");
   }
 }
