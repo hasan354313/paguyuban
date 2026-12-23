@@ -6,7 +6,6 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/auth-context";
-import { mockInventoryItems } from "@/lib/mock-data";
 import { type InventoryLoan, type InventoryItem, type User } from "@/lib/types";
 import { formatCurrency, formatDate, cn, getStatusBadgeColor, getStatusLabel } from "@/lib/utils";
 
@@ -18,8 +17,9 @@ export default function PeminjamanInventarisPage() {
   const showActionColumn = canApprove || isInventaris || canApproveDelete;
 
   const [loans, setLoans] = useState<InventoryLoan[]>([]);
-  const [items, setItems] = useState<InventoryItem[]>(mockInventoryItems);
+  const [items, setItems] = useState<InventoryItem[]>([]);
   const [usersList, setUsersList] = useState<User[]>([]);
+  const [isLoadingData, setIsLoadingData] = useState(true);
   const [showRequestForm, setShowRequestForm] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -27,10 +27,23 @@ export default function PeminjamanInventarisPage() {
   const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
   const [processingDeleteId, setProcessingDeleteId] = useState<string | null>(null);
 
-  const [itemId, setItemId] = useState(mockInventoryItems[0].id);
+  const [itemId, setItemId] = useState("");
   const [qty, setQty] = useState("1");
   const [loanDate, setLoanDate] = useState("");
   const [dueDate, setDueDate] = useState("");
+
+  const syncLoadedItems = useCallback((loadedItems: InventoryItem[], requestedQueryItem?: string | null) => {
+    setItems(loadedItems);
+    setItemId((prev) => {
+      if (requestedQueryItem && loadedItems.some((i) => i.id === requestedQueryItem)) {
+        return requestedQueryItem;
+      }
+      if (prev && loadedItems.some((i) => i.id === prev)) {
+        return prev;
+      }
+      return loadedItems.find((i) => i.available_qty > 0)?.id || loadedItems[0]?.id || "";
+    });
+  }, []);
 
   const loadLoansData = useCallback(async () => {
     try {
@@ -44,18 +57,23 @@ export default function PeminjamanInventarisPage() {
         return;
       }
       if (Array.isArray(data?.loans)) setLoans(data.loans);
-      if (Array.isArray(data?.items)) setItems(data.items);
+      if (Array.isArray(data?.items)) syncLoadedItems(data.items);
       if (Array.isArray(data?.users)) setUsersList(data.users);
     } catch {
       setActionMsg({
         type: "error",
         text: "Tidak dapat terhubung ke server/database saat memuat data peminjaman.",
       });
+    } finally {
+      setIsLoadingData(false);
     }
-  }, []);
+  }, [syncLoadedItems]);
 
   useEffect(() => {
     let active = true;
+    const queryItem =
+      typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("item") : null;
+
     fetch("/api/inventaris/peminjaman")
       .then(async (res) => ({ ok: res.ok, data: await res.json() }))
       .then(({ ok, data }) => {
@@ -72,7 +90,12 @@ export default function PeminjamanInventarisPage() {
           return;
         }
         if (Array.isArray(data?.loans)) setLoans(data.loans);
-        if (Array.isArray(data?.items)) setItems(data.items);
+        if (Array.isArray(data?.items)) {
+          syncLoadedItems(data.items, queryItem);
+          if (queryItem && data.items.some((i: InventoryItem) => i.id === queryItem)) {
+            setShowRequestForm(true);
+          }
+        }
         if (Array.isArray(data?.users)) setUsersList(data.users);
       })
       .catch(() => {
@@ -81,25 +104,33 @@ export default function PeminjamanInventarisPage() {
           type: "error",
           text: "Tidak dapat terhubung ke server/database saat memuat data peminjaman.",
         });
+      })
+      .finally(() => {
+        if (active) setIsLoadingData(false);
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [syncLoadedItems]);
 
   const getItem = (id: string) => items.find((i) => i.id === id);
   const getUserName = (id: string) => usersList.find((u) => u.id === id)?.full_name || id;
   const pendingDeleteLoans = loans.filter((l) => l.delete_request_status === "pending");
 
-  const selectedItem = getItem(itemId);
+  const selectedItem = items.find((i) => i.id === itemId) ?? items[0];
+  const effectiveItemId = selectedItem?.id || "";
   const availableQty = selectedItem?.available_qty ?? 0;
   const requestedQty = parseInt(qty, 10) || 0;
-  const isOutOfStock = availableQty <= 0;
-  const isExceedingStock = !isOutOfStock && requestedQty > availableQty;
-  const isStockInvalid = isOutOfStock || isExceedingStock || requestedQty <= 0;
+  const isOutOfStock = !!selectedItem && availableQty <= 0;
+  const isExceedingStock = !!selectedItem && !isOutOfStock && requestedQty > availableQty;
+  const isStockInvalid = isLoadingData || !selectedItem || isOutOfStock || isExceedingStock || requestedQty <= 0;
 
-  const stockWarningMessage = isOutOfStock
-    ? `Stok "${selectedItem?.name || "barang"}" sedang kosong (0 tersedia). Pengajuan peminjaman tidak dapat dilakukan.`
+  const stockWarningMessage = isLoadingData
+    ? null
+    : !selectedItem
+    ? "Belum ada aset inventaris yang tersedia untuk dipinjam."
+    : isOutOfStock
+    ? `Stok "${selectedItem.name}" sedang kosong (0 tersedia). Pengajuan peminjaman tidak dapat dilakukan.`
     : isExceedingStock
     ? `Jumlah pinjam (${requestedQty} unit) melebihi stok yang tersedia (${availableQty} unit). Kurangi jumlah pinjam atau pilih aset lain.`
     : null;
@@ -109,7 +140,7 @@ export default function PeminjamanInventarisPage() {
     setErrorMsg(null);
     setActionMsg(null);
 
-    if (isStockInvalid) {
+    if (isStockInvalid || !effectiveItemId) {
       setErrorMsg(stockWarningMessage || "Jumlah peminjaman tidak valid.");
       return;
     }
@@ -119,7 +150,7 @@ export default function PeminjamanInventarisPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          item_id: itemId,
+          item_id: effectiveItemId,
           qty: requestedQty,
           loan_date: loanDate,
           due_date: dueDate,
@@ -444,12 +475,15 @@ export default function PeminjamanInventarisPage() {
                 <label className="text-xs font-medium text-muted-foreground">Pilih Barang</label>
                 <select
                   className="mt-1 flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
-                  value={itemId}
+                  value={effectiveItemId}
                   onChange={(e) => {
                     setItemId(e.target.value);
                     setErrorMsg(null);
                   }}
                 >
+                  {items.length === 0 && (
+                    <option value="">{isLoadingData ? "Memuat aset..." : "Belum ada aset"}</option>
+                  )}
                   {items.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name} ({item.available_qty > 0 ? `Tersedia: ${item.available_qty}` : "Stok Kosong"})

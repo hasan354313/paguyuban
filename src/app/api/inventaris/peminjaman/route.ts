@@ -64,9 +64,24 @@ export async function POST(req: Request) {
     }
 
     const { item_id, qty, loan_date, due_date } = await req.json();
-    const reqQty = Number(qty) || 1;
+    const reqQty = Number(qty);
+    const cleanLoanDate = String(loan_date || "").trim();
+    const cleanDueDate = String(due_date || "").trim();
 
-    const item = await prisma.inventoryItem.findUnique({ where: { id: item_id } });
+    if (!item_id) {
+      return NextResponse.json({ error: "Barang inventaris wajib dipilih" }, { status: 400 });
+    }
+    if (!Number.isInteger(reqQty) || reqQty <= 0) {
+      return NextResponse.json({ error: "Jumlah pinjam harus bilangan bulat minimal 1 unit" }, { status: 400 });
+    }
+    if (!cleanLoanDate || !cleanDueDate) {
+      return NextResponse.json({ error: "Tanggal pinjam dan estimasi kembali wajib diisi" }, { status: 400 });
+    }
+    if (cleanDueDate < cleanLoanDate) {
+      return NextResponse.json({ error: "Estimasi kembali tidak boleh lebih awal dari tanggal pinjam" }, { status: 400 });
+    }
+
+    const item = await prisma.inventoryItem.findUnique({ where: { id: String(item_id) } });
     if (!item) {
       return NextResponse.json({ error: "Aset inventaris tidak ditemukan" }, { status: 404 });
     }
@@ -82,12 +97,12 @@ export async function POST(req: Request) {
 
     const loan = await prisma.inventoryLoan.create({
       data: {
-        id: makeRecordId("LOAN", loan_date),
-        item_id,
+        id: makeRecordId("LOAN", cleanLoanDate),
+        item_id: item.id,
         borrower_id: actor.id,
         qty: reqQty,
-        loan_date,
-        due_date,
+        loan_date: cleanLoanDate,
+        due_date: cleanDueDate,
         status: "requested",
       },
     });
